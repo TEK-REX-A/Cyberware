@@ -1,5 +1,6 @@
 package com.dsh.cyberware.client;
 
+import com.dsh.cyberware.Cyberware;
 import com.dsh.cyberware.core.TimeDilationManager;
 import java.util.List;
 import java.util.UUID;
@@ -63,6 +64,9 @@ public final class ClientTimeDilation {
      */
     private static final List<Source> SOURCES = new CopyOnWriteArrayList<>();
 
+    /** 一次性诊断：S2C 时缓包真的改过客户端状态（见 docs/verify/残影滤镜修复报告.md）。 */
+    private static volatile boolean DIAG_LOGGED;
+
     /**
      * 清空所有减速源（换世界时调用）。
      *
@@ -108,6 +112,10 @@ public final class ClientTimeDilation {
         SOURCES.removeIf(s -> now >= s.endTick);
         SOURCES.add(new Source(x, y, z, Math.max(1.0F, radius), ratio,
                 now, now + Math.max(1, durationTicks), Math.max(1, durationTicks), owner));
+        if (!DIAG_LOGGED) {
+            DIAG_LOGGED = true;
+            Cyberware.LOGGER.info("[cyberware][diag] 客户端已收到时缓状态: 现有减速源 {} 条", SOURCES.size());
+        }
 
         // 开启音效（t38）：只在**新建一条源**时响一次 —— 也就是「这次减速真的开始了」。
         // 上面那条刷新广播的分支已经 return，所以服务端每 20 刻的刷新不会重复触发；

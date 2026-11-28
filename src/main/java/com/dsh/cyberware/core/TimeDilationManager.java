@@ -29,6 +29,9 @@ public final class TimeDilationManager {
 
     private static final Map<UUID, Activation> ACTIVE = new HashMap<>();
 
+    /** 一次性诊断：确认 S2C 广播真的发出（见 docs/verify/残影滤镜修复报告.md）。 */
+    private static boolean DIAG_BROADCAST_LOGGED;
+
     private TimeDilationManager() {
     }
 
@@ -307,6 +310,13 @@ public final class TimeDilationManager {
                     serverLevel,
                     new com.dsh.cyberware.network.TimeDilationPayload(
                             durationTicks, (float) a.ratio, a.x, a.y, a.z, (float) a.radius, a.owner));
+            // 一次性诊断：服务端确实把包发出去了（不打 uuid、不打坐标，只报时长/半径量级）
+            if (!DIAG_BROADCAST_LOGGED) {
+                DIAG_BROADCAST_LOGGED = true;
+                com.dsh.cyberware.Cyberware.LOGGER.info(
+                        "[cyberware][diag] 服务端已广播时缓状态: 时长 {} 刻, 半径 {} 格",
+                        durationTicks, Math.round(a.radius));
+            }
         }
     }
 }

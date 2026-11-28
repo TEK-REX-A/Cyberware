@@ -94,6 +94,9 @@ public final class AfterimageRenderer {
     /** 诊断用：图层清单只打一次 */
     private static final java.util.concurrent.atomic.AtomicBoolean LAYER_LOGGED =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** 诊断用：因强度不足早退时打一次（区分「没跑到」和「跑到但没强度」） */
+    private static final java.util.concurrent.atomic.AtomicBoolean SKIP_LOGGED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
     /** 保命用：异常日志只打一次 */
     private static final java.util.concurrent.atomic.AtomicBoolean FAIL_LOGGED =
             new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -132,6 +135,9 @@ public final class AfterimageRenderer {
         // 只跟斯安威斯坦 —— 狂暴是力量型，不拖影
         float intensity = ClientTimeDilation.ratioNow();
         if (intensity <= 0.05F) {
+            if (SKIP_LOGGED.compareAndSet(false, true)) {
+                System.out.println("[cyberware][diag] 残影早退: 客户端时缓强度不足（未激活时属正常）");
+            }
             return;
         }
 

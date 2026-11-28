@@ -13,6 +13,9 @@ import net.minecraft.world.item.ItemStack;
  */
 public final class CyberwareAbilities {
 
+    /** 一次性诊断：确认主动能力真的走到了「时缓已上报」（见 docs/verify/残影滤镜修复报告.md）。 */
+    private static boolean DIAG_ACTIVATE_LOGGED;
+
     private CyberwareAbilities() {
     }
 
@@ -39,6 +42,12 @@ public final class CyberwareAbilities {
             int seconds = (int) Math.round(variant.stat(CyberwareDefinition.Stats.DURATION, 8.0D));
             double radius = variant.stat("radius", TimeDilationManager.DEFAULT_RADIUS);
             TimeDilationManager.activate(player, def.id(), ratio, seconds * 20, radius);
+            // 一次性诊断：义体主动效果走到「时缓已下发」这一步（见 docs/verify/残影滤镜修复报告.md）
+            if (!DIAG_ACTIVATE_LOGGED) {
+                DIAG_ACTIVATE_LOGGED = true;
+                com.dsh.cyberware.Cyberware.LOGGER.info(
+                        "[cyberware][diag] 义体激活: 时间减缓已上报服务端（{} 秒）", seconds);
+            }
             player.displayClientMessage(Component.literal(
                     "§b[义体] " + def.displayName() + " §7— 时间减缓 §f" + Math.round(ratio * 100)
                             + "%§7，持续 §f" + seconds + "§7 秒"), true);
