@@ -1,139 +1,61 @@
 package com.dsh.cyberware.mixin.client;
 
-import com.dsh.cyberware.Cyberware;
-import com.dsh.cyberware.client.AfterimageRenderer;
-import com.dsh.cyberware.client.ClientTimeDilation;
-import com.dsh.cyberware.client.OverclockWireframe;
-import com.dsh.cyberware.client.RamClientState;
-import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Fabric 移植：RenderLivingEvent 的替代品（骨架，尚未接线）。
+ * <b>本类在 1.21.1 上已经不再注入任何东西</b>（保留空占位，见下）。
  *
- * 为什么要这个 mixin：
- * NeoForge 用 RenderLivingEvent.Pre/Post 把「实体渲染前/后」暴露给 mod；Fabric 的
- * fabric-rendering-v1 没有等价事件（本机实测：其 33 个 API 类里只有
- * LivingEntityFeatureRenderEvents（唯一事件 ALLOW_CAPE_RENDER）与
- * LivingEntityRenderLayerRegistrationCallback，无实体渲染前后事件）。所以只能注入原版方法。
+ * <h2>它原本在做什么（26.1.2 / Fabric）</h2>
+ * <ol>
+ *   <li>{@code @Inject(method = "submit(...)", at = @At("HEAD"))} ——
+ *       在 {@code LivingEntityRenderer#submit} 开头调
+ *       {@code AfterimageRenderer.onSubmit(state, poseStack, collector, renderer, partialTick)}
+ *       画斯安威斯坦（时间减速）残影；</li>
+ *   <li>{@code @Inject(method = "submit(...)", at = @At("RETURN"))} ——
+ *       结尾调 {@code OverclockWireframe.onSubmitPost(...)} 画超频生物荧光轮廓；</li>
+ *   <li>{@code partialTick} 用 {@code Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false)} 取，
+ *       两段都包在 {@code try/catch(Throwable)} 里、异常只记一次日志
+ *       （渲染线程抛异常 = 当场崩客户端，装饰性功能不该让玩家买单）。</li>
+ * </ol>
+ * 类注释当年写明：它本身就是「Fabric 版 {@code RenderLivingEvent} 的替代品」，
+ * 另有一条注释说 {@code ClientTimeDilation.onSubmit} 是<b>故意不复活</b>的死代码。
  *
- * 注入点（描述符逐字符来自 javap -s）：
- *   net.minecraft.client.renderer.entity.LivingEntityRenderer
- *     public void submit(S, PoseStack, SubmitNodeCollector, CameraRenderState)
- *     descriptor: (Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V
+ * <h2>1.21.1 改为：彻底不需要它（不是「迁不过去」，是「已经有官方入口」）</h2>
+ * <ul>
+ *   <li>1.21.1 的 {@code LivingEntityRenderer} <b>没有</b> {@code submit(...)} 这个方法，
+ *       也没有 {@code RenderState} / {@code SubmitNodeCollector} 体系 —— 注入目标不存在；</li>
+ *   <li>真正的原因是：{@code AfterimageRenderer} 与 {@code OverclockWireframe} 这两份功能
+ *       <b>已经按 NeoForge 事件迁完了</b>：
+ *       <ul>
+ *         <li>{@code client/AfterimageRenderer.java} 的入口是
+ *             {@code public static void onRenderLiving(RenderLivingEvent.Pre<?,?>) }（文件内注释第 118 行附近），
+ *             已无 {@code onSubmit}；</li>
+ *         <li>{@code client/OverclockWireframe.java} 的入口是
+ *             {@code public static void onRenderLiving(RenderLivingEvent.Post<?,?>) }（第 75 行），
+ *             已无 {@code onSubmitPost}；</li>
+ *         <li>两者都在 {@code client/CyberwareClient.java}（第 42、51 行附近）注册到 NeoForge 事件总线。</li>
+ *       </ul>
+ *   </li>
+ * </ul>
+ * 也就是说：本类当年替代的那个事件，1.21.1 里<b>原生就有</b>。
  *
- * 选它的理由（本机实测）：
- *   - submit 是 public、非 final —— 可注入；
- *   - AvatarRenderer 没有覆写 submit（只覆写 submitNameDisplay），所以玩家
- *     （AvatarRenderState）也走这里 —— 残影只对本地玩家生效，这点是硬需求；
- *   - 参数正好覆盖 RenderLivingEvent.Pre 曾提供的四样东西：
- *     getRenderState()->state、getPoseStack()->poseStack、
- *     getSubmitNodeCollector()->collector、getRenderer()->(LivingEntityRenderer)(Object)this。
+ * <p><b>为什么不干脆删掉这个文件：</b>{@code cyberware.mixins.json} 里仍然登记着本类名，
+ * 删文件会让 mixin 配置指向不存在的类（启动直接报错）。所以保留一个<b>没有任何注入</b>的
+ * {@code @Mixin} 类——Mixin 对它只做一次空合并，零副作用。
  *
- * getPartialTick() 的替代：
- * 新管线把 partialTick 烤进了 render state，submit 没有这个参数；这里用
- * Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false)
- * 取同一帧的值（这两个方法本机实测存在）。语义等价性未验证 —— 见交接说明。
+ * <p><b>为什么绝不能照原样把注入「修好」：</b>如果在这里再手工触发一次 {@code RenderLivingEvent}
+ * （或直接调那两个 {@code onRenderLiving}），而事件总线上已经注册过一遍，结果就是
+ * <b>同一帧残影/轮廓画两遍</b>——alpha 叠加后残影变实、轮廓发白，比不修更糟。
  *
- * 两条保命措施（照抄本项目既有铁律）：
- *   - require = 0：匹配不到就安静跳过 —— 最坏是「残影/轮廓不出现」，绝不会因为注不进去
- *     把整个 mixin 应用拖失败（injectors.defaultRequire = 1 的教训）；
- *   - 两个注入整体 try/catch(Throwable)：渲染线程抛异常 = 当场崩客户端，装饰性功能
- *     不该让玩家买单；异常只记一次日志，不刷屏。
- *
- * 注意：当前是骨架，不能编译 —— 下面调用的三个入口
- * （AfterimageRenderer.onSubmit / ClientTimeDilation.onSubmit / OverclockWireframe.onSubmitPost）
- * 尚未添加。要改哪几行已列在交接清单里。
+ * <p>此文件<b>不含</b>任何 {@code @Inject} / {@code @Redirect} / {@code @WrapOperation}，
+ * 因此不存在「描述符写错导致静默不注入」的风险；也没有留下 {@code require} 相关的坑。
+ * {@code ClientTimeDilation.onSubmit}（以及它对应的 26.x 入口）继续保持不复活。
  */
 @Mixin(LivingEntityRenderer.class)
-public abstract class LivingEntityRendererMixin {
-
-    /** 渲染线程异常只报一次，避免每帧刷屏把日志冲爆 */
-    private static boolean cyberware$failLogged;
-
-    /**
-     * 渲染前（对应 RenderLivingEvent.Pre）。
-     * 服务对象：残影（AfterimageRenderer）与时间减缓的动画缩放（ClientTimeDilation）。
-     */
-    @Inject(
-        // 方法名与左括号之间绝对不能有冒号（javap 显示用的冒号不是描述符的一部分）
-        method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
-        at = @At("HEAD"),
-        require = 0
-    )
-    private void cyberware$beforeSubmit(
-            LivingEntityRenderState state,
-            PoseStack poseStack,
-            SubmitNodeCollector collector,
-            CameraRenderState cameraState,
-            CallbackInfo ci) {
-        try {
-            if (state == null || poseStack == null || collector == null) {
-                return;
-            }
-            // 性能自保：没有任何时缓/超频在跑时直接返回，省掉每帧每实体的两次静态调用
-            if (ClientTimeDilation.ratioNow() <= 0.01F && !RamClientState.overclockActive()) {
-                return;
-            }
-            @SuppressWarnings("rawtypes")
-            LivingEntityRenderer renderer = (LivingEntityRenderer) (Object) this;
-            float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
-
-            AfterimageRenderer.onSubmit(state, poseStack, collector, renderer, partialTick);
-            // TODO(接线时二选一)：ClientTimeDilation.onRenderLiving 目前在 CyberwareClient 里
-            //   **从未注册**（全仓只有定义 ClientTimeDilation.java:248，没有 addListener），
-            //   即那段「时缓期缩放走路/挥砍动画」是死代码。默认保持死代码，不悄悄复活它：
-            // ClientTimeDilation.onSubmit(state, partialTick);
-        } catch (Throwable t) {
-            cyberware$logOnce(t);
-        }
-    }
-
-    /**
-     * 渲染后（对应 RenderLivingEvent.Post）。
-     * 服务对象：脑机超频的生物荧光轮廓（OverclockWireframe）—— 它要在本体提交之后
-     * 再用半透明渲染类型重提一次主模型。
-     */
-    @Inject(
-        method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
-        at = @At("RETURN"),
-        require = 0
-    )
-    private void cyberware$afterSubmit(
-            LivingEntityRenderState state,
-            PoseStack poseStack,
-            SubmitNodeCollector collector,
-            CameraRenderState cameraState,
-            CallbackInfo ci) {
-        try {
-            if (state == null || poseStack == null || collector == null) {
-                return;
-            }
-            if (!RamClientState.overclockActive()) {
-                return;
-            }
-            @SuppressWarnings("rawtypes")
-            LivingEntityRenderer renderer = (LivingEntityRenderer) (Object) this;
-            OverclockWireframe.onSubmitPost(state, poseStack, collector, renderer);
-        } catch (Throwable t) {
-            cyberware$logOnce(t);
-        }
-    }
-
-    /** 渲染线程异常只报一次：装饰性功能失败不该让玩家买单，也不该刷爆日志 */
-    private static void cyberware$logOnce(Throwable t) {
-        if (!cyberware$failLogged) {
-            cyberware$failLogged = true;
-            Cyberware.LOGGER.warn("[cyberware] 实体渲染注入失败，已跳过（不影响游戏本体渲染）", t);
-        }
-    }
+public class LivingEntityRendererMixin {
+    // 故意为空：功能已由 NeoForge RenderLivingEvent.Pre / Post 接管（见上方类注释）。
+    // 若将来确实需要在 render 内部插一手，1.21.1 的正确入口是
+    // render(T, float entityYaw, float partialTicks, PoseStack, MultiBufferSource, int packedLight)
+    // —— 但请先确认它不会与已注册的 RenderLivingEvent 重复触发。
 }
-
