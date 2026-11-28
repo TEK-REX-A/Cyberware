@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 义体操作台专用绘制工具 + 设计 token。
@@ -53,11 +53,11 @@ final class StationPaint {
     }
 
     /** 圆角贴图：12×12 纯白，alpha 承担形状（圆角半径 4，8×8 超采样抗锯齿）。 */
-    private static final Identifier ROUND_TEX =
-            Identifier.fromNamespaceAndPath(Cyberware.MODID, "textures/gui/round32.png");
+    private static final ResourceLocation ROUND_TEX =
+            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "textures/gui/round32.png");
     /** 圆角描边贴图：同一套几何，1px 厚的环（九宫格用它画真圆角边框）。 */
-    private static final Identifier ROUND_RING_TEX =
-            Identifier.fromNamespaceAndPath(Cyberware.MODID, "textures/gui/round32_ring.png");
+    private static final ResourceLocation ROUND_RING_TEX =
+            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "textures/gui/round32_ring.png");
     /**
      * 贴图边长 = 10（角）+ 12（边）+ 10（角） = 32。
      *
@@ -163,7 +163,7 @@ final class StationPaint {
      * 用的是 {@code blit(pipeline, id, x, y, u, v, w, h, texW, texH, color)} 这个 11 参重载
      * —— javap 看过它的字节码：最后那个 int 一路传进 {@code innerBlit(..., int color)}。
      */
-    private static void blitTex(GuiGraphicsExtractor g, Identifier tex, int x, int y, int u, int v, int w, int h,
+    private static void blitTex(GuiGraphicsExtractor g, ResourceLocation tex, int x, int y, int u, int v, int w, int h,
                                 int color) {
         g.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, (float) u, (float) v, w, h,
                 ROUND_TEX_SIZE, ROUND_TEX_SIZE, color);

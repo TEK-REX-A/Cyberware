@@ -6,7 +6,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 /**
@@ -40,7 +40,7 @@ public final class BerserkHud {
      * 换用它的继承者「军用科技·狂暴」（{@code berserk_c4}）—— 路径必须跟着改，
      * 否则 HUD 上会画成紫黑格。
      */
-    private static final Identifier ICON = Identifier.fromNamespaceAndPath(
+    private static final ResourceLocation ICON = ResourceLocation.fromNamespaceAndPath(
             Cyberware.MODID, "textures/item/berserk_c4.png");
     private static final int ICON_SIZE = 11;
 

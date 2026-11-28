@@ -17,7 +17,7 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -145,7 +145,7 @@ public final class AfterimageRenderer {
         SubmitNodeCollector layerCollector = collector instanceof SubmitNodeCollector specific
                 ? specific : null;
 
-        Identifier texture = renderer.getTextureLocation(state);
+        ResourceLocation texture = renderer.getTextureLocation(state);
         RenderType renderType = RenderTypes.entityTranslucentCullItemTarget(texture);
         EntityModel<LivingEntityRenderState> model = renderer.getModel();
         List<RenderLayer<LivingEntityRenderState, ?>> layers = accessor.cyberware$layers();

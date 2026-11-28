@@ -10,7 +10,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 圆角 SDF 着色器管线（26.1.2）。
@@ -37,12 +37,12 @@ final class RoundPipelines {
     private static final AtomicBoolean LOGGED = new AtomicBoolean(false);
 
     /** 只借 UV 用，不采样颜色（纯白 1×1）。 */
-    private static final Identifier WHITE =
-            Identifier.fromNamespaceAndPath(Cyberware.MODID, "textures/gui/white1.png");
+    private static final ResourceLocation WHITE =
+            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "textures/gui/white1.png");
 
     /** shader 路径：文件在 assets/cyberware/shaders/core/cyber_round.vsh|.fsh。 */
-    private static final Identifier SHADER =
-            Identifier.fromNamespaceAndPath(Cyberware.MODID, "core/cyber_round");
+    private static final ResourceLocation SHADER =
+            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "core/cyber_round");
 
     private static final RenderPipeline FILL_R4 = build("round_fill_4", 4.0F, false);
     private static final RenderPipeline FILL_R2 = build("round_fill_2", 2.0F, false);
@@ -105,14 +105,14 @@ final class RoundPipelines {
      *
      * <p>26.1.2 的管线不需要注册：GlDevice 首次 setPipeline 时按需编译并进 pipelineCache。
      *
-     * <p>⚠ location / shader id 一律用 <b>Identifier 重载</b>：String 重载走
-     * {@code Identifier.withDefaultNamespace}（javap 确认），mod 的命名空间会被吃掉甚至抛
+     * <p>⚠ location / shader id 一律用 <b>ResourceLocation 重载</b>：String 重载走
+     * {@code ResourceLocation.withDefaultNamespace}（javap 确认），mod 的命名空间会被吃掉甚至抛
      * InvalidIdentifierException。
      */
     private static RenderPipeline build(String tag, float radius, boolean stroke) {
         try {
             return RenderPipeline.builder()
-                    .withLocation(Identifier.fromNamespaceAndPath(Cyberware.MODID, "pipeline/" + tag))
+                    .withLocation(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "pipeline/" + tag))
                     .withVertexShader(SHADER)
                     .withFragmentShader(SHADER)
                     .withShaderDefine("CY_RADIUS", radius)

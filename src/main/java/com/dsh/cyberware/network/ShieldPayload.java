@@ -6,7 +6,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 → 客户端：玩家护盾快照（当前值 / 上限 / 最后挨打时刻）。
@@ -32,7 +32,7 @@ public record ShieldPayload(double current, double max, long lastHurtGameTime)
         implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<ShieldPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "shield"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "shield"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ShieldPayload> STREAM_CODEC =
             StreamCodec.composite(

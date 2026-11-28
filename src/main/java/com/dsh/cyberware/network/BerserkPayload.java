@@ -5,7 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 → 客户端：狂暴状态同步。
@@ -17,7 +17,7 @@ public record BerserkPayload(int remainingTicks, int totalTicks, float damageMul
         implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<BerserkPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "berserk"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "berserk"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, BerserkPayload> STREAM_CODEC =
             StreamCodec.composite(

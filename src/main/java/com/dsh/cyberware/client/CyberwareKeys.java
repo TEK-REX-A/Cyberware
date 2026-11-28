@@ -3,7 +3,7 @@ package com.dsh.cyberware.client;
 import com.dsh.cyberware.Cyberware;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 按键绑定。
@@ -15,7 +15,7 @@ public final class CyberwareKeys {
 
     /** 本模组的按键分类（显示在「选项 → 按键」里） */
     public static final KeyMapping.Category CATEGORY =
-            new KeyMapping.Category(Identifier.fromNamespaceAndPath(Cyberware.MODID, "main"));
+            new KeyMapping.Category(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "main"));
 
     /** 激活持有的义体（需求书里斯安威斯坦等主动技能的触发键，默认 V） */
     public static final KeyMapping ACTIVATE = new KeyMapping(

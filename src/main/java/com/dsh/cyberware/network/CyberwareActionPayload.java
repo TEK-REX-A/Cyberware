@@ -5,7 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 客户端 → 服务端的操作请求：安装 / 卸载 / 升级。
@@ -40,7 +40,7 @@ public record CyberwareActionPayload(int containerId, int slotIndex, int actionI
     }
 
     public static final CustomPacketPayload.Type<CyberwareActionPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "station_action"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "station_action"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, CyberwareActionPayload> STREAM_CODEC =
             StreamCodec.composite(

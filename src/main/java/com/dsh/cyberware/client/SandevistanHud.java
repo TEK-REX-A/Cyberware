@@ -6,7 +6,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 /**
@@ -34,7 +34,7 @@ public final class SandevistanHud {
     private static final int DIM = 0xD8C6CED8;
 
     /** 标题旁的小图标：希腊字母 Σ（自带纹理，不依赖玩家字体是否含希腊字形） */
-    private static final Identifier ICON = Identifier.fromNamespaceAndPath(
+    private static final ResourceLocation ICON = ResourceLocation.fromNamespaceAndPath(
             Cyberware.MODID, "textures/gui/hud/sigma.png");
     private static final int ICON_SIZE = 11;
 

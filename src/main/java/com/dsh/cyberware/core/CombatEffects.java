@@ -7,7 +7,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -44,14 +44,14 @@ public final class CombatEffects {
         NO_AI
     }
 
-    private record Entry(Kind kind, long expireAt, Identifier modifierId, Entity entity) {
+    private record Entry(Kind kind, long expireAt, ResourceLocation modifierId, Entity entity) {
     }
 
     private static final Map<UUID, List<Entry>> PENDING = new HashMap<>();
 
     /** 护甲减益用的修饰符 id（一条，按实体实例挂）。 */
-    private static final Identifier ARMOR_MODIFIER_ID =
-            Identifier.fromNamespaceAndPath(Cyberware.MODID, "hack_armor_debuff");
+    private static final ResourceLocation ARMOR_MODIFIER_ID =
+            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "hack_armor_debuff");
 
     private CombatEffects() {
     }

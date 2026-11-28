@@ -8,7 +8,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -70,11 +70,11 @@ public final class BerserkHandler {
     }
 
     /** 攻击速度加成用的修饰符 id。 */
-    private static final Identifier ATTACK_SPEED_ID =
-            Identifier.fromNamespaceAndPath(Cyberware.MODID, "berserk_attack_speed");
+    private static final ResourceLocation ATTACK_SPEED_ID =
+            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "berserk_attack_speed");
     /** 移动速度加成用的修饰符 id。 */
-    private static final Identifier MOVEMENT_SPEED_ID =
-            Identifier.fromNamespaceAndPath(Cyberware.MODID, "berserk_movement_speed");
+    private static final ResourceLocation MOVEMENT_SPEED_ID =
+            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "berserk_movement_speed");
 
     /** 每刻末：逐玩家校核属性修饰符（幂等，死亡/换维度后自动补挂）。 */
     public static void onLevelTickEnd(ServerLevel level) {
@@ -89,7 +89,7 @@ public final class BerserkHandler {
 
     /** 挂上/摘掉一条属性修饰符（幂等）。 */
     private static void applyModifier(ServerPlayer player, Holder<Attribute> attribute,
-                                      Identifier id, double bonus, boolean active) {
+                                      ResourceLocation id, double bonus, boolean active) {
         AttributeInstance instance = player.getAttribute(attribute);
         if (instance == null) {
             return;

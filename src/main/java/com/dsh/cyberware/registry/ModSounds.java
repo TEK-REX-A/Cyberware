@@ -2,7 +2,7 @@ package com.dsh.cyberware.registry;
 
 import com.dsh.cyberware.Cyberware;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -36,7 +36,7 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> SANDEVISTAN_ACTIVATE =
             SOUNDS.register("sandevistan_activate",
                     () -> SoundEvent.createVariableRangeEvent(
-                            Identifier.fromNamespaceAndPath(Cyberware.MODID, "sandevistan_activate")));
+                            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "sandevistan_activate")));
 
     private ModSounds() {
     }

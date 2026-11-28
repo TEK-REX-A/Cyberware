@@ -18,7 +18,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
@@ -117,7 +117,7 @@ public class CyberwareRadialScreen extends Screen {
     /** 「脑机超频」在轮盘里的伪 id（绝不可能与真实 defId 撞车）。 */
     private static final String OVERCLOCK_ID = "\u0000cyberware:overclock";
     /** 它的图标：复用已有的网络接入仓贴图（不新增素材）。 */
-    private static final Identifier OVERCLOCK_ICON = Identifier.fromNamespaceAndPath(
+    private static final ResourceLocation OVERCLOCK_ICON = ResourceLocation.fromNamespaceAndPath(
             Cyberware.MODID, "textures/item/cyberdeck_arasaka_3.png");
 
     /** 轮盘里的「脑机超频」项（t36）。 */
@@ -189,8 +189,8 @@ public class CyberwareRadialScreen extends Screen {
     }
 
     /** 图标：和 {@code CyberwareStationScreen.itemIcon} 同一套路径规则（本模组自己的贴图）。 */
-    private static Identifier itemIcon(CyberwareDefinition def) {
-        return Identifier.fromNamespaceAndPath(Cyberware.MODID, "textures/item/" + def.id() + ".png");
+    private static ResourceLocation itemIcon(CyberwareDefinition def) {
+        return ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "textures/item/" + def.id() + ".png");
     }
 
     // ═══════════════════ 绘制 ═══════════════════
@@ -454,6 +454,6 @@ public class CyberwareRadialScreen extends Screen {
     }
 
     /** 轮盘里的一项：型号 id + 显示名 + 图标。 */
-    public record Entry(String id, String name, Identifier icon) {
+    public record Entry(String id, String name, ResourceLocation icon) {
     }
 }

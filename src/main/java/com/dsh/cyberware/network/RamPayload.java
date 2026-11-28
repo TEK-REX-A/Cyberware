@@ -5,7 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 → 客户端：RAM HUD 的展示快照。
@@ -29,7 +29,7 @@ public record RamPayload(double current, double max, double regenPerMinute,
                          boolean overclockActive, boolean depleted) implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<RamPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "ram"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "ram"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, RamPayload> STREAM_CODEC =
             StreamCodec.composite(

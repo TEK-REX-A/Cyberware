@@ -5,7 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 脑机超频：**双向**包（同一个 payload 两种用法）。
@@ -44,7 +44,7 @@ public record OverclockPayload(Action action, boolean active, int remainingTicks
     }
 
     public static final CustomPacketPayload.Type<OverclockPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "overclock"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "overclock"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, OverclockPayload> STREAM_CODEC =
             StreamCodec.composite(

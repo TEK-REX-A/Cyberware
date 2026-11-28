@@ -7,7 +7,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 → 客户端：广播「时间减缓」开始/刷新。
@@ -23,7 +23,7 @@ public record TimeDilationPayload(int durationTicks, float ratio,
                                   UUID owner) implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<TimeDilationPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "time_dilation"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "time_dilation"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, TimeDilationPayload> STREAM_CODEC =
             StreamCodec.composite(

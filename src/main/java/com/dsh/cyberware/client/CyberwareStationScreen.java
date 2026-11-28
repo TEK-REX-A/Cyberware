@@ -18,7 +18,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -357,16 +357,16 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     // 分类树
     // ------------------------------------------------------------------
 
-    private static Identifier slotIcon(CyberwareSlot slot) {
-        return Identifier.fromNamespaceAndPath(Cyberware.MODID,
+    private static ResourceLocation slotIcon(CyberwareSlot slot) {
+        return ResourceLocation.fromNamespaceAndPath(Cyberware.MODID,
                 "textures/gui/slot/slot_" + slot.name().toLowerCase(Locale.ROOT) + ".png");
     }
 
-    private static Identifier itemIcon(CyberwareDefinition def) {
-        return Identifier.fromNamespaceAndPath(Cyberware.MODID, "textures/item/" + def.id() + ".png");
+    private static ResourceLocation itemIcon(CyberwareDefinition def) {
+        return ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "textures/item/" + def.id() + ".png");
     }
 
-    private static void drawIcon(GuiGraphicsExtractor g, Identifier icon, int x, int y, int size) {
+    private static void drawIcon(GuiGraphicsExtractor g, ResourceLocation icon, int x, int y, int size) {
         g.blit(RenderPipelines.GUI_TEXTURED, icon, x, y, 0.0F, 0.0F, size, size, 32, 32);
     }
 

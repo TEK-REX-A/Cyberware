@@ -5,7 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 客户端 → 服务端：玩家要激活一件义体。
@@ -29,7 +29,7 @@ public record ActivatePayload(String defId) implements CustomPacketPayload {
     public static final String HELD = "";
 
     public static final CustomPacketPayload.Type<ActivatePayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "activate"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "activate"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ActivatePayload> STREAM_CODEC =
             StreamCodec.composite(

@@ -5,7 +5,7 @@ import com.dsh.cyberware.core.CyberwareInstallation;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 → 客户端：把<b>权威的</b>「玩家已装义体表」整份推给该玩家。
@@ -30,7 +30,7 @@ import net.minecraft.resources.Identifier;
 public record InstallationPayload(CyberwareInstallation installation) implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<InstallationPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "installation"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "installation"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, InstallationPayload> STREAM_CODEC =
             StreamCodec.composite(

@@ -5,7 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 快速破解：**双向**包（目标锁定 / 上传进度 / 结果，全走这一条）。
@@ -64,7 +64,7 @@ public record HackPayload(Action action, int targetEntityId, String hackId,
     }
 
     public static final CustomPacketPayload.Type<HackPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Cyberware.MODID, "hack"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "hack"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, HackPayload> STREAM_CODEC =
             StreamCodec.composite(

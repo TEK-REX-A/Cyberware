@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.ARGB;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 
@@ -116,7 +116,7 @@ public final class OverclockWireframe {
         if (poseStack == null || collector == null) {
             return;
         }
-        Identifier texture = renderer.getTextureLocation(state);
+        ResourceLocation texture = renderer.getTextureLocation(state);
         RenderType renderType = RenderTypes.entityTranslucentCullItemTarget(texture);
         EntityModel<LivingEntityRenderState> model = renderer.getModel();
 

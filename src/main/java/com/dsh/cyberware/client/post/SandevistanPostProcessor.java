@@ -17,7 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelTargetBundle;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.PostPass;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
 import net.neoforged.neoforge.client.event.FrameGraphSetupEvent;
@@ -39,7 +39,7 @@ import org.lwjgl.system.MemoryUtil;
 public final class SandevistanPostProcessor {
 
     /** post_effect/sandevistan.json（id 不带目录前缀）。 */
-    private static final Identifier CHAIN_ID = Identifier.fromNamespaceAndPath("cyberware", "sandevistan");
+    private static final ResourceLocation CHAIN_ID = ResourceLocation.fromNamespaceAndPath("cyberware", "sandevistan");
     /** 与 fsh 里的 UBO 块名一致。 */
     private static final String UNIFORM_BLOCK = "CyberConfig";
 
