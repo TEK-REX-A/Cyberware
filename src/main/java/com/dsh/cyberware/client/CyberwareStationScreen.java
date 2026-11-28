@@ -5,23 +5,14 @@ import com.dsh.cyberware.core.CyberwareDefinition;
 import com.dsh.cyberware.core.CyberwareDefinitions;
 import com.dsh.cyberware.core.CyberwareInstallation;
 import com.dsh.cyberware.core.CyberwareSlot;
-import com.dsh.cyberware.core.CyberwareStats;
 import com.dsh.cyberware.data.CyberwareData;
 import com.dsh.cyberware.item.CyberwareItem;
 import com.dsh.cyberware.menu.CyberwareStationMenu;
 import com.dsh.cyberware.menu.CyberwareStationService;
 import com.dsh.cyberware.network.CyberwareActionPayload;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
-import java.util.Set;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -33,293 +24,136 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
- * 义体操作台（安装界面），按设计稿 {@code 无标题-2026-10-22-0001.png} 重做。
+ * 义体操作台界面。
  *
- * <h3>三栏结构</h3>
- * <ol>
- *   <li><b>左栏 = 人体部位图</b>（{@link StationBodyMap}）：十个固定部位，点部位只切换右侧信息，
- *       <b>不直接执行安装</b>；</li>
- *   <li><b>中栏 = 可选安装列表</b>：每条「名称 / 描述 / 容量数字」，下面是按实际数量生成的
- *       「已安装」格，最下面一条容量条；</li>
- *   <li><b>右栏 = 已选中义体的详情</b>：名称、英文名、加成及效果。<b>底部是故意留白的占位结构</b>，
- *       只画一个极淡的框，别往里塞东西 —— 后面的功能要占这位。</li>
- * </ol>
+ * <p>左侧分类树（可展开、可滚动），右侧型号详情。型号行用**自己的物品图标**，
+ * 稀有度直接体现在名称颜色上；分类行用 10 个槽位的分类图标。
  *
- * <h3>交互（主人定的规矩）</h3>
- * <ul>
- *   <li><b>点击选中，再点取消</b>；hover 只做 PC 端的额外高亮，不承担任何功能
- *       （触屏没有自然悬停）；</li>
- *   <li>点空白取消选中；</li>
- *   <li><b>安装按钮靠状态控制，不靠位置</b>：未选中 / 容量不足 / 背包里没有这件义体 → 置灰且点了也不发请求；</li>
- *   <li><b>退出用 ESC</b>（MC Screen 默认行为），右上角只放一个 11px 的小 × 和一行 ESC 提示，
- *       不摆大按钮跟安装抢镜；</li>
- *   <li>「需要 X 义体容量」这句话<b>全屏只出现一次</b> —— 在容量条下面写成 {@code +X / 剩余 Y}，
- *       列表里只留一个容量数字。</li>
- * </ul>
+ * <p>26.x 绘制入口是 {@link GuiGraphicsExtractor}（{@code GuiGraphics} 已移除），
+ * 鼠标回调签名是 {@link MouseButtonEvent}。
  *
- * <h3>26.x API 说明</h3>
- * <p>绘制入口是 {@link GuiGraphicsExtractor}（{@code GuiGraphics} 已移除），鼠标回调是
- * {@link MouseButtonEvent}。本文件用到的每个方法（{@code fill / text / blit}、父类
- * {@code isHovering}、{@code font.width / plainSubstrByWidth}）都能在本工程其它 client 文件里
- * 找到同款调用，没有凭记忆写的签名。
- * <p>{@code extractBackground} 收到的是<b>屏幕绝对坐标</b>；{@code extractLabels} 收到的是
- * <b>面板相对坐标</b>（父类已 translate）。鼠标坐标永远是绝对坐标，所以 hover 一律走
- * {@code this.isHovering(相对坐标...)}，点击判定一律用 {@code leftPos/topPos + 相对坐标}。
+ * <h3>安装 / 卸载交互（0.3.12 补上）</h3>
+ * <p>详情面板底部有「安装 / 卸载」两个按钮，它们只做两件事：<b>预检 + 发请求</b>。
+ * 请求走既有通道 {@link CyberwareActionPayload}（{@code ClientPacketDistributor.sendToServer}），
+ * 服务端 {@link CyberwareStationService} 才是唯一有权改数据的一方 —— 客户端永远不自己写
+ * 玩家数据，失败原因也由服务端回执兜底（本地预检用的是**服务端同一份** {@code validateInstall}）。
  */
 public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareStationMenu> {
 
-    // ---- 布局（全部按面板实际尺寸算，见 layout()；新稿要求 UI 随窗口加大）----
-    /** 面板宽 = clamp(可用宽 × 0.8, 360, 540)。 */
-    private static final int PANEL_MIN_W = 360;
-    private static final int PANEL_MAX_W = 540;
-    /** 面板高 = clamp(可用高 × 0.85, 226, 340)。 */
-    private static final int PANEL_MIN_H = 226;
-    private static final int PANEL_MAX_H = 340;
+    private static final int PANEL_W = 320;
+    private static final int PANEL_H = 226;
 
-    private int panelW;
-    private int panelH;
-    /** 三栏卡片：左 18% / 中 48% / 右 34%（扣除间距后按比例分）。 */
-    private int leftX;
-    private int leftW;
-    private int midX;
-    private int midW;
-    private int detailX;
-    private int detailW;
-    private int cardTop;
-    private int cardH;
-    private int cardGap = 4;
-    private int bottomBandH;
+    // ---- 配色：现代深色主题（中性灰阶 + 单一柔和蓝强调色，去掉霓虹） ----
+    private static final int BG = 0xF00E1014;
+    private static final int CARD = 0xFF171A20;
+    private static final int CARD_DEEP = 0xFF12151A;
+    private static final int BORDER = 0xFF2A2F38;
+    private static final int ACCENT = 0xFF6E9BFF;
+    private static final int TEXT = 0xFFE8EBF0;
+    private static final int DIM = 0xFF98A0AC;
+    private static final int HOVER_BG = 0x14FFFFFF;
+    private static final int SEL_BG = 0xFF243044;
+    private static final int WARN = 0xFFFF8A80;
+    // ---- 布局 ----
+    private static final int ROW_H = 14;
+    private static final int TREE_X = 4;
+    private static final int TREE_W = 150;
+    private static final int TREE_TOP = 20;
+    private static final int TREE_BOTTOM = PANEL_H - 52;
+    private static final int DETAIL_X = 160;
+    /** 底部义体槽条的位置（与 CyberwareStationMenu 的槽位坐标一致）。 */
+    private static final int SLOT_STRIP_TOP = PANEL_H - 46;
 
-    /** 左栏：人体图 + 部位名 + 版本号。 */
-    private static final int BODY_W = 56;
-    private static final int BODY_H = 120;
-    private int bodyX;
-    private int bodyY;
-
-    /** 中栏：「已选中」chip + 两根竖条 + 列表 + 已安装。 */
-    private int chipW;
-    private int chipH;
-    private int barX;
-    private int barW;
-    private int barGap;
-    private int barTop;
-    private int barH;
-    private int capTextY;
-    private int listX;
-    private int listW;
-    private int listTop;
-    private int listBottom;
-    private int instTop;
-    private int instCellW;
-    private int instCellH;
-    private int instGap;
-    private static final int INST_COLS = 5;
-    private static final int INST_ROWS = 1;
-    private static final int CARD_H = 24;
-    private static final int CARD_GAP = 4;
-
-    /** 缩略图（新稿「图片」位）。 */
-    private static final int THUMB_LIST = 16;
-    private static final int THUMB_INST = 12;
-    private static final int THUMB_DETAIL = 32;
-
-    /** 确认框（双击卸下）。 */
-    private static final int CONFIRM_W = 200;
-    private static final int CONFIRM_H = 74;
-    private static final int CONFIRM_BTN_W = 76;
-    private static final int CONFIRM_BTN_H = 18;
-    private int confirmX;
-    private int confirmY;
-
-    /** 四色/双条颜色：红 = 生命值、蓝 = 护盾量、橙 = 义体容量（实=已用 / 虚=预览）。 */
-    private static final int BAR_HP = 0xFFE04B5A;
-    private static final int BAR_SHIELD = 0xFF3FA9F5;
-    private static final int BAR_CAPACITY = 0xFFFF9E2C;
-
-    /** 底部：安装按钮 + 右上角退出。 */
-    private int btnX;
-    private int btnY;
-    private int btnW;
-    private int btnH;
-    private int closeX;
-    private int closeY;
-    private int closeS;
-
+    // ---- 详情面板底部的操作按钮 ----
+    private static final int BTN_Y = TREE_BOTTOM - 16;
+    private static final int BTN_W = 74;
+    private static final int BTN_H = 14;
+    private static final int BTN_INSTALL_X = DETAIL_X;
+    private static final int BTN_UNINSTALL_X = DETAIL_X + 80;
+    /** 状态提示在标题栏停留的时长（毫秒）。 */
     private static final long STATUS_MILLIS = 4000L;
 
-    // ---- 字号层级（新稿：标题 > 分组 > 正文 > 数值；原版只有一档 9px 字体，靠 pose 缩放做层级）----
-    /** 面板标题放大倍数。 */
-    private static final float TITLE_SCALE = 1.6F;
-    /** 分组标题放大倍数。 */
-    private static final float GROUP_SCALE = 1.15F;
-
     /**
-     * 左下角版本号，新稿格式：{@code MC版本+Mod版本 加载器字母}，例如 {@code 26.1.2+0.5.4-Beta F}
-     * （F = Fabric / N = NeoForge，见 {@link #loaderLetter()}）。
+     * 底部第二行：玩家快捷栏（9 格）。
+     *
+     * <p>{@link CyberwareStationMenu} 把玩家背包整体放在 {@code (-3000, -3000)}（界面里不画），
+     * 但那样玩家**根本没法把义体放进操作台槽位** —— 操作台槽是唯一能装东西的地方，
+     * 见 {@code CyberwareStationService#install}。槽位坐标纯客户端用途（服务端只认槽位下标、
+     * 不认坐标），所以这里把最后 9 个槽（快捷栏）挪到面板底部，玩家就能用原版点击
+     * 把快捷栏里的义体放进义体槽，再点「安装」。
      */
-    private static final String MOD_VERSION = modVersion();
+    private static final int HOTBAR_X = 70;
+    private static final int HOTBAR_Y = 204;
+    private static final int HOTBAR_SLOTS = 9;
 
-    private static String modVersion() {
-        return containerVersion("minecraft") + "+" + containerVersion(Cyberware.MODID)
-                + " " + loaderLetter();
-    }
+    /** 当前展开的分类（同时只展开一个）。 */
+    private CyberwareSlot expandedSlot = CyberwareSlot.OPERATING_SYSTEM;
+    /**
+     * 右侧正在展示的型号。
+     *
+     * <p>0.3.12：旧占位定义 {@code SANDEVISTAN_ZETATECH} 已随官方 123 条定义表重写删除，
+     * 默认展示它的后继型号 C4（captain 授权的范围外修正）。
+     */
+    private CyberwareDefinition selectedDef = CyberwareDefinitions.SANDEVISTAN_C4;
+    /** 分类树命中区，每帧重建，供点击检测。 */
+    private final List<HitRow> treeRows = new ArrayList<>();
 
-    /** 取某个 mod 容器的 version 原始串（{@link FabricLoader} 在 CyberwareConfig 里已在用）。 */
-    private static String containerVersion(String id) {
-        try {
-            return FabricLoader.getInstance().getModContainer(id)
-                    .map(container -> container.getMetadata().getVersion().getFriendlyString())
-                    .orElse("?");
-        } catch (Throwable ignored) {
-            return "?";
-        }
-    }
+    /** 分类树滚动偏移（像素）。 */
+    private int scroll = 0;
+    /** 是否正在拖动列表（触屏用） */
+    private boolean draggingTree;
+    private double lastDragY;
+    /** 每帧算出的内容总高度，用于夹紧滚动。 */
+    private int contentHeight = 0;
 
-    /** 加载器字母：Fabric = F，其它（NeoForge）= N。 */
-    private static String loaderLetter() {
-        try {
-            Class.forName("net.fabricmc.loader.api.FabricLoader");
-            return "F";
-        } catch (Throwable ignored) {
-            return "N";
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // 状态
-    // ------------------------------------------------------------------
-
-    /** 当前选中的部位（决定中栏列表与右栏）。 */
-    private CyberwareSlot selectedPart = CyberwareSlot.OPERATING_SYSTEM;
-    /** 当前选中的义体；null = 没选中。 */
-    private CyberwareDefinition selectedDef;
-    /** 待确认卸下的义体（双击已安装格弹出确认框）；null = 没有确认框。 */
-    private CyberwareDefinition pendingUninstall;
-    /** 缩略图解析缓存（defId -> texture）。换插画后清空即可。 */
-    private static final Map<String, Identifier> THUMBS = new HashMap<>();
-    /** 选中的那件是不是「身上已装的」（是的话底部按钮变成卸载）。 */
-    private boolean selectedInstalled;
-
-    /** 中栏列表滚动偏移（像素）。 */
-    private int listScroll;
-    /** 右栏「加成及效果」滚动偏移（行）。 */
-    private int detailScroll;
-    /** 列表按下起点，用于区分「点选」和「拖动滚动」（触屏没有滚轮）。 */
-    private boolean draggingList;
-    /** 上一次鼠标 y（算拖动增量用，会跟着更新）。 */
-    private double pressY;
-    /** 按下那一刻的 y（<b>不更新</b>，松开时用它判断这是点选还是拖动）。 */
-    private double dragStartY;
-    private CyberwareDefinition pressCard;
-    /** 每帧重建的命中区（屏幕绝对坐标）。 */
-    private final List<HitCard> listCards = new ArrayList<>();
-    private final List<HitCell> installedCells = new ArrayList<>();
-
-    /** 当前部位的可选列表缓存（切部位才重建，避免每帧遍历 123 条定义）。 */
-    private CyberwareSlot cachedPart;
-    private List<CyberwareDefinition> cachedList = List.of();
-
-    /** 标题栏短提示（本地预检结果 / 已发请求）。 */
+    /** 标题栏的短提示（本地预检结果 / 已发请求），过 {@link #STATUS_MILLIS} 后自动隐去。 */
     private String status = "";
     private boolean statusError;
     private long statusAt;
 
-    private record HitCard(int x, int y, int w, int h, CyberwareDefinition def) {
-    }
-
-    private record HitCell(int x, int y, int w, int h, String defId) {
+    private record HitRow(int x, int y, int w, int h, CyberwareSlot slot, CyberwareDefinition def) {
     }
 
     public CyberwareStationScreen(CyberwareStationMenu menu, Inventory playerInventory, Component title) {
-        super(menu, playerInventory, title, panelWidth(), panelHeight());
+        super(menu, playerInventory, title, PANEL_W, PANEL_H);
         this.inventoryLabelY = -1000; // 不显示背包标签
-        this.panelW = panelWidth();
-        this.panelH = panelHeight();
-        layout();
+        this.revealHotbar();
     }
 
-    /** 新稿：面板宽 = clamp(可用宽 × 0.8, 360, 540)。 */
-    private static int panelWidth() {
-        return clamp(Math.round(guiWidth() * 0.8F), PANEL_MIN_W, PANEL_MAX_W);
+    /**
+     * 把玩家快捷栏那 9 格移到面板底部（只动客户端这份菜单）。
+     *
+     * <p>26.x 的 {@code Slot.x / Slot.y} 是 {@code final}，改不了坐标，所以这里是**换一个
+     * 同 container、同 container 内下标、只是坐标不同**的新 {@link Slot} 顶替它：
+     * <ul>
+     *   <li>槽位在 {@code menu.slots} 里的**位置不变**（{@code index} 手动照抄），
+     *       所以网络包里的槽位下标与两端完全一致；</li>
+     *   <li>{@code container} 与 {@code getContainerSlot()} 不变 → 服务端与本地的读写
+     *       还是同一格（服务端根本不知道坐标，它只认下标）。</li>
+     * </ul>
+     * 目的只有一个：让玩家能在界面里把快捷栏的义体点进义体槽 —— 否则义体槽永远空着，
+     * 「安装」按钮永远点不动。
+     */
+    private void revealHotbar() {
+        int first = this.menu.slots.size() - HOTBAR_SLOTS;
+        if (first < CyberwareStationMenu.IMPLANT_SLOT_COUNT) {
+            return;
+        }
+        for (int i = 0; i < HOTBAR_SLOTS; i++) {
+            Slot original = this.menu.slots.get(first + i);
+            Slot moved = new Slot(original.container, original.getContainerSlot(),
+                    HOTBAR_X + i * 18, HOTBAR_Y);
+            moved.index = original.index;
+            this.menu.slots.set(first + i, moved);
+        }
     }
 
-    /** 新稿：面板高 = clamp(可用高 × 0.85, 226, 340)。 */
-    private static int panelHeight() {
-        return clamp(Math.round(guiHeight() * 0.85F), PANEL_MIN_H, PANEL_MAX_H);
-    }
-
-    private static int guiWidth() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft == null ? PANEL_MIN_W : minecraft.getWindow().getGuiScaledWidth();
-    }
-
-    private static int guiHeight() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft == null ? PANEL_MIN_H : minecraft.getWindow().getGuiScaledHeight();
-    }
-
-    private static int clamp(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    /** 按面板尺寸算三栏与各元素坐标（新稿比例 18% / 48% / 34%）。 */
-    private void layout() {
-        int usable = this.panelW - 8 - this.cardGap * 2;
-        this.leftX = 4;
-        this.leftW = Math.max(60, Math.round(usable * 0.18F));
-        this.midX = this.leftX + this.leftW + this.cardGap;
-        this.midW = Math.max(120, Math.round(usable * 0.48F));
-        this.detailX = this.midX + this.midW + this.cardGap;
-        this.detailW = this.panelW - 4 - this.detailX;
-
-        this.cardTop = 24;
-        this.bottomBandH = Math.max(34, Math.round(this.panelH * 0.15F));
-        this.cardH = this.panelH - this.cardTop - this.bottomBandH - 4;
-
-        // 左栏：人体图居中，部位名与版本号都压在卡片内部，不再出框
-        this.bodyX = this.leftX + Math.max(2, (this.leftW - BODY_W) / 2);
-        this.bodyY = this.cardTop + 22;
-
-        // 中栏：chip + 两根竖条 + 列表 + 容量文字 + 已安装
-        this.chipW = 64;
-        this.chipH = 20;
-        this.barX = this.midX + 2;
-        this.barW = 9;
-        this.barGap = 4;
-        this.barTop = this.cardTop + 46;
-        this.instTop = this.cardTop + this.cardH - 34;
-        this.capTextY = this.instTop - 26;
-        this.barH = this.capTextY - 4 - this.barTop;
-        this.instCellH = 24;
-        this.instGap = 2;
-        this.instCellW = Math.max(26, (this.midW - 6 - this.instGap * (INST_COLS - 1)) / INST_COLS);
-        this.listX = this.barX + this.barW * 2 + this.barGap + 4;
-        this.listW = this.midX + this.midW - 2 - this.listX;
-        this.listTop = this.cardTop + 44;
-        this.listBottom = this.instTop - 16;
-
-        // 底部：安装按钮靠右，左边一行「正在准备安装义体…」
-        this.btnW = 84;
-        this.btnH = 18;
-        this.btnX = this.panelW - 6 - this.btnW;
-        this.btnY = this.panelH - this.bottomBandH + 8;
-        this.closeX = this.panelW - 18;
-        this.closeY = 7;
-        this.closeS = 11;
-
-        // 确认框居中
-        this.confirmX = (this.panelW - CONFIRM_W) / 2;
-        this.confirmY = (this.panelH - CONFIRM_H) / 2;
-    }
-
-    /** 把玩家快捷栏那 9 格挪到面板底部（只动客户端这份菜单，见字段注释）。 */
-
-
-    // ==================================================================
-    // 背景（屏幕绝对坐标）
-    // ==================================================================
+    // ------------------------------------------------------------------
+    // 背景
+    // ------------------------------------------------------------------
 
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
@@ -327,627 +161,185 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
         int x = this.leftPos;
         int y = this.topPos;
 
-        StationPaint.panel(g, x, y, this.panelW, this.panelH);
-        // 顶部 1px 亮线 + 标题栏分隔
-        g.fill(x + 1, y + 1, x + this.panelW - 1, y + 2,
-                StationPaint.withAlpha(StationPaint.ACCENT_CYAN, 0.30F));
-        g.fill(x + 1, y + 22, x + this.panelW - 1, y + 23,
-                StationPaint.withAlpha(StationPaint.LINE, 0.8F));
-
-        // 三栏底板（按 layout() 的比例）
-        StationPaint.roundRect(g, x + leftX, y + cardTop, leftW, cardH,
-                StationPaint.RADIUS_CARD, StationPaint.BG_CARD);
-        StationPaint.roundRect(g, x + midX, y + cardTop, midW, cardH,
-                StationPaint.RADIUS_CARD, StationPaint.BG_CARD);
-        StationPaint.roundRect(g, x + detailX, y + cardTop, detailW, cardH,
-                StationPaint.RADIUS_CARD, StationPaint.BG_CARD);
+        // 面板底 + 1px 柔和边框
+        g.fill(x, y, x + PANEL_W, y + PANEL_H, BG);
+        g.fill(x, y, x + PANEL_W, y + 1, BORDER);
+        g.fill(x, y + PANEL_H - 1, x + PANEL_W, y + PANEL_H, BORDER);
+        g.fill(x, y, x + 1, y + PANEL_H, BORDER);
+        g.fill(x + PANEL_W - 1, y, x + PANEL_W, y + PANEL_H, BORDER);
+        // 顶部 2px 强调条（现代 UI 的常见做法，代替发光边框）
+        g.fill(x + 1, y + 1, x + PANEL_W - 1, y + 3, ACCENT);
+        // 标题栏卡片 + 分隔线
+        g.fill(x + 1, y + 3, x + PANEL_W - 1, y + 18, CARD);
+        g.fill(x + 1, y + 18, x + PANEL_W - 1, y + 19, BORDER);
+        // 两栏卡片
+        g.fill(x + TREE_X, y + TREE_TOP - 3, x + TREE_X + TREE_W, y + TREE_BOTTOM, CARD_DEEP);
+        g.fill(x + DETAIL_X - 8, y + TREE_TOP - 3, x + PANEL_W - 6, y + TREE_BOTTOM, CARD_DEEP);
+        // 底部义体槽条
+        g.fill(x + TREE_X, y + SLOT_STRIP_TOP - 5, x + PANEL_W - 6, y + SLOT_STRIP_TOP - 4, BORDER);
+        // 十个体位槽画上底图（原版只在悬停时才画，这里做成常驻，界面才不空）
+        int slotCount = Math.min(CyberwareStationMenu.IMPLANT_SLOT_COUNT, this.menu.slots.size());
+        for (int i = 0; i < slotCount; i++) {
+            drawSlotFrame(g, this.menu.slots.get(i), x, y);
+        }
+        // 底部第二行：玩家快捷栏（坐标在 revealHotbar() 里挪进来的）
+        g.fill(x + TREE_X, y + HOTBAR_Y - 2, x + PANEL_W - 6, y + HOTBAR_Y - 1, BORDER);
+        int firstHotbar = this.menu.slots.size() - HOTBAR_SLOTS;
+        for (int i = 0; i < HOTBAR_SLOTS && firstHotbar + i >= 0; i++) {
+            drawSlotFrame(g, this.menu.slots.get(firstHotbar + i), x, y);
+        }
     }
 
-    // ==================================================================
-    // 内容（面板相对坐标）
-    // ==================================================================
+    /** 给一个菜单槽画常驻底框（原版只在悬停时画高亮，这里补上静态边框）。 */
+    private static void drawSlotFrame(GuiGraphicsExtractor g, Slot slot, int x, int y) {
+        int sx = x + slot.x;
+        int sy = y + slot.y;
+        g.fill(sx - 1, sy - 1, sx + 17, sy + 17, CARD_DEEP);
+        g.fill(sx - 1, sy - 1, sx + 17, sy, BORDER);
+        g.fill(sx - 1, sy + 16, sx + 17, sy + 17, BORDER);
+        g.fill(sx - 1, sy - 1, sx, sy + 17, BORDER);
+        g.fill(sx + 16, sy - 1, sx + 17, sy + 17, BORDER);
+    }
 
     @Override
     protected void extractLabels(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        drawHeader(g, mouseX, mouseY);
-        drawBodyColumn(g, mouseX, mouseY);
-        drawListColumn(g, mouseX, mouseY);
-        drawDetailColumn(g, mouseX, mouseY);
-        drawBottom(g, mouseX, mouseY);
-        // 浮层最后画：中央提示 + 确认框，保证盖在三栏之上
-        drawToast(g);
-        drawConfirm(g);
-    }
+        // ⚠ 这里已经是「相对面板」坐标系：AbstractContainerScreen 在调用本方法前
+        //   做过 pose().translate(leftPos, topPos)。再手动加一次偏移，整个界面就会
+        //   右下方向错位 (leftPos, topPos) —— 之前的「错位 BUG」就是这个。
+        //
+        //   ⚠⚠ 但**鼠标坐标没有跟着平移**：extractContents 传进来的 mouseX/mouseY 是屏幕绝对坐标
+        //   （26.x 源码：translate 之后直接 extractLabels(graphics, mouseX, mouseY)）。
+        //   所以所有 hover 判定必须用 this.isHovering(...)（父类会自己减 leftPos/topPos），
+        //   不能用自制的 isInside(mouseX, mouseY, 面板坐标...)。
+        final int x = 0;
+        final int y = 0;
 
-    // ---- 标题栏 -------------------------------------------------------
+        // 标题
+        g.text(this.font, Component.literal("植入体"), x + 8, y + 7, ACCENT);
+        g.text(this.font, Component.literal("CYBERWARE"), x + 52, y + 8, DIM);
+        drawHeaderRight(g, x, y);
 
-    private void drawHeader(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        StationPaint.groupBar(g, 4, 4, 12);
-        String title = "义体操作台";
-        textScaled(g, title, 10, 4, TITLE_SCALE, StationPaint.TEXT_PRIMARY);
-        int subX = 10 + Math.round(this.font.width(title) * TITLE_SCALE) + StationPaint.GAP_S;
-        g.text(this.font, Component.literal("CYBERWARE"), subX, 8, StationPaint.TEXT_SECONDARY);
-
-        // 右上：ESC 提示 + 小 ×
-        g.text(this.font, Component.literal("ESC"), closeX - 24, 9, StationPaint.TEXT_DISABLED);
-        boolean closeHover = this.isHovering(closeX, closeY, closeS, closeS, mouseX, mouseY);
-        if (closeHover) {
-            StationPaint.roundRect(g, closeX, closeY, closeS, closeS, StationPaint.RADIUS_CARD,
-                    StationPaint.BG_HOVER);
-        }
-        int c = closeHover ? StationPaint.TEXT_PRIMARY : StationPaint.TEXT_SECONDARY;
-        for (int i = 2; i < closeS - 2; i++) {
-            g.fill(closeX + i, closeY + i, closeX + i + 1, closeY + i + 1, c);
-            g.fill(closeX + closeS - 1 - i, closeY + i, closeX + closeS - i, closeY + i + 1, c);
-        }
-    }
-
-    // ---- 左栏：人体部位图 ---------------------------------------------
-
-    private void drawBodyColumn(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        StationPaint.groupBar(g, leftX, cardTop + 3, 10);
-        textScaled(g, "人体部位", leftX + 6, cardTop + 2, GROUP_SCALE, StationPaint.TEXT_SECONDARY);
-
-        StationBodyMap.Part hovered = StationBodyMap.partAt(
-                this.leftPos + bodyX, this.topPos + bodyY, mouseX, mouseY);
-        StationBodyMap.draw(g, bodyX, bodyY, this.selectedPart,
-                hovered == null ? null : hovered.slot(), installedSlots());
-
-        // 部位名 + 版本号都压在卡片内部（原来贴到卡片外，被指「快超出边框」）
-        String label = hovered != null ? hovered.label() : labelOf(this.selectedPart);
-        g.text(this.font, Component.literal(label), leftX + 4, bodyY + BODY_H + 1,
-                hovered != null ? StationPaint.ACCENT_CYAN : StationPaint.TEXT_SECONDARY);
-        g.text(this.font, Component.literal(MOD_VERSION), leftX + 4, cardTop + cardH - 11,
-                StationPaint.TEXT_DISABLED);
-    }
-
-    /** 部位显示名：直接用枚举自己的名字（HAND 槽已有独立「手掌」，不再需要映射）。 */
-    private static String labelOf(CyberwareSlot slot) {
-        return slot == null ? "" : slot.displayName();
-    }
-
-    private Set<CyberwareSlot> installedSlots() {
-        Set<CyberwareSlot> set = new HashSet<>();
-        Player player = getPlayer();
-        if (player == null) {
-            return set;
-        }
-        for (String id : CyberwareInstallation.of(player).orderedIds()) {
-            CyberwareDefinition def = CyberwareDefinitions.byId(id);
-            if (def != null) {
-                set.add(def.slot());
-            }
-        }
-        return set;
-    }
-
-    // ---- 中栏：可选安装 / 已安装 / 容量条 ------------------------------
-
-    private void drawListColumn(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        Player who = getPlayer();
-
-        // 左上「已选中 部位」chip（新稿那个小框）
-        int chipY = cardTop + 2;
-        StationPaint.roundRect(g, midX, chipY, chipW, chipH, StationPaint.RADIUS_CARD,
-                StationPaint.BG_DEEP);
-        StationPaint.drawRoundOutline(g, midX, chipY, chipW, chipH, StationPaint.RADIUS_CARD,
-                StationPaint.withAlpha(StationPaint.ACCENT_CYAN, 0.45F));
-        g.text(this.font, Component.literal("已选中"), midX + 4, chipY + 3, StationPaint.TEXT_DISABLED);
-        String partName = this.font.plainSubstrByWidth(labelOf(this.selectedPart), chipW - 8);
-        g.text(this.font, Component.literal(partName), midX + 4, chipY + 12, StationPaint.ACCENT_CYAN);
-
-        // 「可选安装」标题放在 chip 右侧（原来被 chip 压住）
-        StationPaint.groupBar(g, midX + chipW + 4, cardTop + 3, 10);
-        textScaled(g, "可选安装", midX + chipW + 10, cardTop + 2, GROUP_SCALE, StationPaint.TEXT_SECONDARY);
-
-        // 属性显示：生命值 / 护盾量（chip 正下方，不压竖条）
-        g.text(this.font, Component.literal(Math.round(hpMax(who)) + "生命值"), midX + 2,
-                chipY + chipH + 2, StationPaint.ACCENT_CYAN);
-        g.text(this.font, Component.literal(Math.round(shieldMax(who)) + "护盾量"), midX + 2,
-                chipY + chipH + 12, BAR_SHIELD);
-
-        List<CyberwareDefinition> list = listFor(this.selectedPart);
-        int viewH = listBottom - listTop;
-        int maxScroll = maxListScroll(list.size());
-        this.listScroll = Math.max(0, Math.min(this.listScroll, maxScroll));
-
-        this.listCards.clear();
-        if (list.isEmpty()) {
-            String empty = this.selectedPart == null ? "点左侧人体选择部位" : "该部位暂无可安装义体";
-            g.text(this.font, Component.literal(empty), listX + 4, listTop + 6,
-                    StationPaint.TEXT_DISABLED);
-        }
-        for (int i = 0; i < list.size(); i++) {
-            int cy = listTop + i * (CARD_H + CARD_GAP) - this.listScroll;
-            if (cy + CARD_H <= listTop || cy >= listBottom) {
-                continue;
-            }
-            CyberwareDefinition def = list.get(i);
-            boolean sel = def == this.selectedDef && !this.selectedInstalled;
-            boolean hovered = this.isHovering(listX, cy, listW, CARD_H, mouseX, mouseY);
-            StationPaint.card(g, listX, cy, listW, CARD_H, sel, hovered);
-            StationPaint.iconSlot(g, listX + 2, cy + 2, THUMB_LIST);
-            drawThumb(g, def.id(), listX + 2, cy + 2, THUMB_LIST);
-
-            int textX = listX + THUMB_LIST + 6;
-            String name = this.font.plainSubstrByWidth(def.displayName(), listW - THUMB_LIST - 34);
-            g.text(this.font, Component.literal(name), textX, cy + 4,
-                    sel ? StationPaint.ACCENT_CYAN : StationPaint.TEXT_PRIMARY);
-            String desc = def.description() == null ? "" : def.description();
-            desc = this.font.plainSubstrByWidth(desc, listW - THUMB_LIST - 26);
-            g.text(this.font, Component.literal(desc), textX, cy + 13, StationPaint.TEXT_SECONDARY);
-
-            CyberwareDefinition.Variant base = def.baseVariant();
-            if (base != null) {
-                String cap = String.valueOf(base.capacity());
-                g.text(this.font, Component.literal(cap),
-                        listX + listW - 6 - this.font.width(cap), cy + 13, StationPaint.ACCENT_CYAN);
-            }
-            this.listCards.add(new HitCard(listX + this.leftPos, cy + this.topPos, listW, CARD_H, def));
-        }
-
-        if (maxScroll > 0) {
-            int barX = listX + listW - 2;
-            int barH = Math.max(10, viewH * viewH / (viewH + maxScroll));
-            int barY = listTop + (viewH - barH) * this.listScroll / maxScroll;
-            g.fill(barX, listTop, barX + 2, listBottom,
-                    StationPaint.withAlpha(StationPaint.BG_DEEP, 0.85F));
-            g.fill(barX, barY, barX + 2, barY + barH,
-                    StationPaint.withAlpha(StationPaint.ACCENT_CYAN, 0.75F));
-        }
-
-        drawCapacity(g);
-        drawInstalled(g, mouseX, mouseY);
-    }
-
-    private int maxListScroll(int rows) {
-        int content = rows * (CARD_H + CARD_GAP) - CARD_GAP;
-        return Math.max(0, content - (listBottom - listTop));
-    }
-
-    /** 已安装：按实际数量生成格子，绝不画固定 5 格 / 红色禁用块。 */
-    private void drawInstalled(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        StationPaint.groupBar(g, midX, instTop - 12, 10);
-        textScaled(g, "已安装", midX + 6, instTop - 13, GROUP_SCALE, StationPaint.TEXT_SECONDARY);
-
-        List<String> ids = installedIds();
-        this.installedCells.clear();
-        if (ids.isEmpty()) {
-            g.text(this.font, Component.literal("还没有安装任何义体"), midX + 2, instTop + 6,
-                    StationPaint.TEXT_DISABLED);
-            return;
-        }
-        int shown = Math.min(ids.size(), INST_COLS * INST_ROWS);
-        for (int i = 0; i < shown; i++) {
-            String id = ids.get(i);
-            CyberwareDefinition def = CyberwareDefinitions.byId(id);
-            int cx = midX + 2 + (i % INST_COLS) * (instCellW + instGap);
-            int cy = instTop + (i / INST_COLS) * (instCellH + instGap);
-            boolean sel = this.selectedInstalled
-                    && id.equals(this.selectedDef == null ? null : this.selectedDef.id());
-            boolean hovered = this.isHovering(cx, cy, instCellW, instCellH, mouseX, mouseY);
-            StationPaint.roundRect(g, cx, cy, instCellW, instCellH, StationPaint.RADIUS_CARD,
-                    hovered ? StationPaint.BG_HOVER : StationPaint.BG_DEEP);
-            StationPaint.drawRoundOutline(g, cx, cy, instCellW, instCellH, StationPaint.RADIUS_CARD,
-                    sel ? StationPaint.ACCENT_CYAN
-                            : StationPaint.withAlpha(StationPaint.LINE, hovered ? 0.9F : 0.6F));
-            if (def != null) {
-                drawThumb(g, def.id(), cx + 2, cy + 4, THUMB_INST);
-                String label = this.font.plainSubstrByWidth(shortName(def), instCellW - THUMB_INST - 4);
-                g.text(this.font, Component.literal(label), cx + THUMB_INST + 3, cy + 4,
-                        sel ? StationPaint.ACCENT_CYAN : StationPaint.TEXT_PRIMARY);
-                String cap = String.valueOf(capacityOf(id));
-                g.text(this.font, Component.literal(cap),
-                        cx + instCellW - 3 - this.font.width(cap), cy + 13, StationPaint.ACCENT_CYAN);
-            } else {
-                g.text(this.font, Component.literal("?"), cx + THUMB_INST + 3, cy + 8,
-                        StationPaint.TEXT_DISABLED);
-            }
-            this.installedCells.add(new HitCell(cx + this.leftPos, cy + this.topPos,
-                    instCellW, instCellH, id));
-        }
-        if (ids.size() > shown) {
-            String more = "+" + (ids.size() - shown);
-            g.text(this.font, Component.literal(more), midX + midW - 4 - this.font.width(more),
-                    instTop - 13, StationPaint.TEXT_DISABLED);
-        }
+        this.treeRows.clear();
+        drawTree(g, x + TREE_X, y + TREE_TOP, mouseX, mouseY);
+        drawDetail(g, x + DETAIL_X, y + TREE_TOP + 2);
+        drawSelectedImplantFrame(g);
+        // 按钮最后画 —— 详情内容再长也不会盖住它们
+        drawActionButtons(g, mouseX, mouseY);
     }
 
     /**
-     * <b>两根并排的竖条</b>（新稿定义）：
-     * <ul>
-     *   <li>左条 = <b>此刻有多抗揍</b>：红 = 生命值、蓝 = 护盾量（这是「结果」）</li>
-     *   <li>右条 = <b>装义体要花多少</b>：橙实 = 已用容量、橙虚 = 选中件的容量预览（这是「代价」）</li>
-     * </ul>
-     * 两根都做圆角；预览段是真虚线（3px 亮 / 3px 灭），不是描边冒充。
-     * 数字放在两根条正下方，不再压在条上。
+     * 标题栏右侧：常驻「容量 已用/上限」；有提示时提示优先显示在容量左边。
+     *
+     * <p>容量读的是同步到客户端的义体表（与效果系统同一份 {@link CyberwareInstallation} API）。
      */
-    private void drawCapacity(GuiGraphicsExtractor g) {
-        Player player = getPlayer();
-        int hp = (int) Math.round(hpMax(player));
-        int shield = (int) Math.round(shieldMax(player));
+    private void drawHeaderRight(GuiGraphicsExtractor g, int x, int y) {
         int limit = CyberwareInstallation.capacityLimit();
-        boolean unlimited = limit == Integer.MAX_VALUE;
-        int used = player == null ? 0 : CyberwareInstallation.usedCapacity(player);
-        int preview = Math.max(0, selectedCost());
-        int innerH = this.barH - 2;
+        String cap = "容量 " + CyberwareInstallation.usedCapacity(this.minecraft.player) + "/"
+                + (limit == Integer.MAX_VALUE ? "∞" : String.valueOf(limit));
+        int capW = this.font.width(cap);
+        g.text(this.font, Component.literal(cap), x + PANEL_W - 8 - capW, y + 5, TEXT);
 
-        // 左条：生命值（上）+ 护盾量（下）
-        drawBarTrack(g, barX, barTop, barW, barH);
-        int vitality = Math.max(1, hp + shield);
-        int hpH = Math.round((float) innerH * hp / vitality);
-        if (hpH > 0) {
-            StationPaint.roundRect(g, barX + 1, barTop + 1, barW - 2, hpH, 2,
-                    StationPaint.withAlpha(BAR_HP, 0.92F));
+        int right = x + PANEL_W - 12 - capW;
+        if (this.statusActive()) {
+            String text = this.font.plainSubstrByWidth(this.status, Math.max(40, right - 112));
+            g.text(this.font, Component.literal(text), right - this.font.width(text), y + 5,
+                    this.statusError ? WARN : ACCENT);
+            return;
         }
-        if (innerH - hpH > 0) {
-            StationPaint.roundRect(g, barX + 1, barTop + 1 + hpH, barW - 2, innerH - hpH, 2,
-                    StationPaint.withAlpha(BAR_SHIELD, 0.92F));
-        }
-
-        // 右条：已用容量（从底往上）+ 预览虚线
-        int capBarX = barX + barW + barGap;
-        drawBarTrack(g, capBarX, barTop, barW, barH);
-        int scale = Math.max(1, unlimited ? Math.max(1, used + preview) : limit);
-        int usedH = Math.min(innerH, Math.round((float) innerH * used / scale));
-        int prevH = Math.min(innerH - usedH, Math.round((float) innerH * preview / scale));
-        if (usedH > 0) {
-            StationPaint.roundRect(g, capBarX + 1, barTop + 1 + innerH - usedH, barW - 2, usedH, 2,
-                    StationPaint.withAlpha(BAR_CAPACITY, 0.95F));
-        }
-        if (prevH > 0) {
-            int top = barTop + 1 + innerH - usedH - prevH;
-            for (int i = 0; i < prevH; i += 6) {
-                g.fill(capBarX + 1, top + i, capBarX + barW - 1, top + Math.min(prevH, i + 3),
-                        StationPaint.withAlpha(BAR_CAPACITY, 0.85F));
-            }
-        }
-
-        // 数字（两根条正下方）
-        String text = used + "/" + (unlimited ? "∞" : String.valueOf(limit)) + "容量";
-        g.text(this.font, Component.literal(text), midX + 2, capTextY, StationPaint.TEXT_SECONDARY);
-        String right = "+" + (preview <= 0 ? "—" : String.valueOf(preview)) + " / 剩余 "
-                + (unlimited ? "∞" : String.valueOf(Math.max(0, limit - used)));
-        boolean tight = !unlimited && used + preview > limit;
-        g.text(this.font, Component.literal(right), midX + midW - 2 - this.font.width(right),
-                capTextY, tight ? StationPaint.WARN_AMBER : StationPaint.ACCENT_CYAN);
+        // 没有提示时维持原样：显示当前展开的分类名
+        String cat = this.expandedSlot == null ? "" : this.expandedSlot.displayName();
+        g.text(this.font, Component.literal(cat), x + PANEL_W - 8 - this.font.width(cat), y + 5, TEXT);
     }
 
-    /** 竖条轨道：圆角描边 + 深底。 */
-    private static void drawBarTrack(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        StationPaint.roundRect(g, x, y, w, h, 3, StationPaint.withAlpha(StationPaint.LINE, 0.9F));
-        StationPaint.roundRect(g, x + 1, y + 1, w - 2, h - 2, 2, StationPaint.BG_DEEP);
+    // ------------------------------------------------------------------
+    // 安装 / 卸载（客户端只发请求，服务端裁决）
+    // ------------------------------------------------------------------
+
+    /** 画详情面板底部的两个按钮（可用性由本地同步数据预判，灰掉时不可点）。 */
+    private void drawActionButtons(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        drawButton(g, BTN_INSTALL_X, "安装", installSourceSlot() >= 0, mouseX, mouseY);
+        drawButton(g, BTN_UNINSTALL_X, "卸载", isSelectedInstalled(), mouseX, mouseY);
     }
 
-    private int selectedCost() {
-        if (this.selectedDef == null) {
+    private void drawButton(GuiGraphicsExtractor g, int bx, String label, boolean enabled,
+                            int mouseX, int mouseY) {
+        boolean hovered = enabled && this.isHovering(bx, BTN_Y, BTN_W, BTN_H, mouseX, mouseY);
+        int bg = !enabled ? CARD_DEEP : (hovered ? SEL_BG : CARD);
+        int border = enabled ? ACCENT : BORDER;
+        int fg = !enabled ? DIM : (hovered ? ACCENT : TEXT);
+        g.fill(bx, BTN_Y, bx + BTN_W, BTN_Y + BTN_H, bg);
+        g.fill(bx, BTN_Y, bx + BTN_W, BTN_Y + 1, border);
+        g.fill(bx, BTN_Y + BTN_H - 1, bx + BTN_W, BTN_Y + BTN_H, border);
+        g.fill(bx, BTN_Y, bx + 1, BTN_Y + BTN_H, border);
+        g.fill(bx + BTN_W - 1, BTN_Y, bx + BTN_W, BTN_Y + BTN_H, border);
+        g.text(this.font, Component.literal(label), bx + (BTN_W - this.font.width(label)) / 2,
+                BTN_Y + 3, fg);
+    }
+
+    /**
+     * 找到「装着当前选中型号」的操作台槽位下标；没有返回 -1。
+     *
+     * <p>读的是客户端这份菜单的容器 —— 内容由服务端同步下来，所以和服务端看到的一致。
+     */
+    private int installSourceSlot() {
+        CyberwareDefinition def = this.selectedDef;
+        if (def == null) {
             return -1;
         }
-        if (this.selectedInstalled) {
-            return capacityOf(this.selectedDef.id());
-        }
-        CyberwareDefinition.Variant base = this.selectedDef.baseVariant();
-        return base == null ? -1 : base.capacity();
-    }
-
-    private List<String> installedIds() {
-        Player player = getPlayer();
-        return player == null ? List.of() : CyberwareInstallation.of(player).orderedIds();
-    }
-
-    private int capacityOf(String defId) {
-        CyberwareDefinition def = CyberwareDefinitions.byId(defId);
-        Player player = getPlayer();
-        if (def == null || player == null) {
-            return 0;
-        }
-        CyberwareData data = CyberwareInstallation.dataOf(player, defId);
-        CyberwareDefinition.Variant v = data == null ? null : def.variantFor(data.rarity());
-        if (v == null) {
-            v = def.baseVariant();
-        }
-        return v == null ? 0 : v.capacity();
-    }
-
-    private List<CyberwareDefinition> listFor(CyberwareSlot slot) {
-        if (slot == this.cachedPart) {
-            return this.cachedList;
-        }
-        List<CyberwareDefinition> list = new ArrayList<>();
-        if (slot != null) {
-            for (CyberwareDefinition def : CyberwareDefinitions.all().values()) {
-                if (def.slot() == slot) {
-                    list.add(def);
-                }
+        var container = this.menu.getImplantContainer();
+        for (int i = 0; i < CyberwareStationMenu.IMPLANT_SLOT_COUNT && i < container.getContainerSize(); i++) {
+            ItemStack stack = container.getItem(i);
+            if (!stack.isEmpty() && stack.getItem() instanceof CyberwareItem item
+                    && def.id().equals(item.cyberwareId())) {
+                return i;
             }
-            list.sort(Comparator.comparing(CyberwareDefinition::displayName));
         }
-        this.cachedPart = slot;
-        this.cachedList = List.copyOf(list);
-        return this.cachedList;
+        return -1;
     }
 
-    // ---- 右栏：详情 ---------------------------------------------------
-
-    private void drawDetailColumn(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        StationPaint.groupBar(g, detailX, cardTop + 3, 10);
-        textScaled(g, "已选中的义体", detailX + 6, cardTop + 2, GROUP_SCALE, StationPaint.TEXT_SECONDARY);
-
-        int dx = detailX + 4;
-        int dw = detailW - 12;
-        if (this.selectedDef == null) {
-            drawPartInfo(g, dx, dw);
-            return;
-        }
-
+    /** 当前选中的型号是否已经装在身上（读同步下来的义体表）。 */
+    private boolean isSelectedInstalled() {
         CyberwareDefinition def = this.selectedDef;
-        CyberwareDefinition.Variant base = selectedVariant();
-        int accent = base == null ? StationPaint.ACCENT_CYAN : base.rarity().color();
-
-        // 右上角大缩略图（新稿「图片」位）
-        int thumbX = detailX + detailW - 6 - THUMB_DETAIL;
-        int thumbY = cardTop + 16;
-        StationPaint.iconSlot(g, thumbX, thumbY, THUMB_DETAIL);
-        drawThumb(g, def.id(), thumbX, thumbY, THUMB_DETAIL);
-
-        int nameW = Math.max(36, thumbX - dx - 4);
-        String name = this.font.plainSubstrByWidth(def.displayName(), nameW);
-        g.text(this.font, Component.literal(name), dx, cardTop + 18, StationPaint.TEXT_PRIMARY);
-        String en = englishName(def);
-        g.text(this.font, Component.literal(this.font.plainSubstrByWidth(en, nameW)), dx, cardTop + 30,
-                StationPaint.TEXT_SECONDARY);
-
-        if (base != null) {
-            String tag = base.rarity().displayName();
-            int tw = this.font.width(tag) + 8;
-            int tagY = cardTop + 42;
-            StationPaint.tag(g, dx, tagY, tw, 11, accent);
-            g.text(this.font, Component.literal(tag), dx + 4, tagY + 1, accent);
-            if (this.selectedInstalled) {
-                String ins = "已装";
-                int iw = this.font.width(ins) + 8;
-                int ix = dx + tw + 4;
-                if (ix + iw <= dx + dw) {
-                    StationPaint.tag(g, ix, tagY, iw, 11, StationPaint.OK_GREEN);
-                    g.text(this.font, Component.literal(ins), ix + 4, tagY + 1, StationPaint.OK_GREEN);
-                }
-            }
-        }
-
-        // 加成及效果（标签左 / 数值右；行数超出时右栏可滚动，滚动条不消失）
-        int statsTop = cardTop + 60;
-        int statsBottom = cardTop + cardH - 58;
-        StationPaint.groupBar(g, dx, statsTop - 9, 9);
-        g.text(this.font, Component.literal("加成及效果"), dx + 6, statsTop - 8,
-                StationPaint.TEXT_SECONDARY);
-
-        List<Map.Entry<String, Double>> entries = new ArrayList<>();
-        if (base != null) {
-            entries.addAll(base.stats().entrySet());
-        }
-        int rowH = 11;
-        int rows = Math.max(1, (statsBottom - statsTop) / rowH);
-        int maxScroll = Math.max(0, entries.size() - rows);
-        this.detailScroll = Math.max(0, Math.min(this.detailScroll, maxScroll));
-
-        if (entries.isEmpty()) {
-            g.text(this.font, Component.literal("（该型号无数值）"), dx, statsTop,
-                    StationPaint.TEXT_DISABLED);
-        }
-        for (int i = 0; i < rows && i + this.detailScroll < entries.size(); i++) {
-            var entry = entries.get(i + this.detailScroll);
-            int y = statsTop + i * rowH;
-            String label = this.font.plainSubstrByWidth(statLabel(entry.getKey()), dw - 34);
-            g.text(this.font, Component.literal(label), dx, y, StationPaint.TEXT_SECONDARY);
-            String value = formatStat(entry.getKey(), entry.getValue());
-            g.text(this.font, Component.literal(value), dx + dw - this.font.width(value), y,
-                    StationPaint.ACCENT_CYAN);
-        }
-        drawScrollbar(g, detailX + detailW - 5, statsTop, statsBottom, rows, entries.size(),
-                this.detailScroll);
-
-        // 属性变化对比（固定在右栏下半）
-        drawStatCompare(g, dx, dw, cardTop + cardH - 50);
+        return def != null && CyberwareInstallation.has(this.minecraft.player, def.id());
     }
 
-    /** 右栏滚动条（内容超出才画）。 */
-    private void drawScrollbar(GuiGraphicsExtractor g, int x, int top, int bottom, int rows, int total,
-                               int scroll) {
-        int h = bottom - top;
-        if (h <= 6 || total <= rows) {
-            return;
-        }
-        g.fill(x, top, x + 2, bottom, StationPaint.withAlpha(StationPaint.BG_DEEP, 0.85F));
-        int thumb = Math.max(10, h * rows / total);
-        int y = top + (h - thumb) * scroll / Math.max(1, total - rows);
-        g.fill(x, y, x + 2, y + thumb, StationPaint.withAlpha(StationPaint.ACCENT_CYAN, 0.75F));
-    }
-
-    /**
-     * 属性变化对比（新稿：{@code 20生命值 → 20生命值}）。
-     *
-     * <p>左 = 当前值，右 = 装上（选中列表里的）或卸下（选中已安装格）之后的值；
-     * 有变化的那一行右侧用 accent 高亮，没变化保持次级色。
-     *
-     * <p>标签缩成「生命 / 护盾 / 恢复」是因为右栏只有 86px —— 全称在「加成及效果」里已经写过一遍。
-     */
-    private void drawStatCompare(GuiGraphicsExtractor g, int x, int w, int top) {
-        StationPaint.groupBar(g, x, top, 9);
-        g.text(this.font, Component.literal("属性变化"), x + 6, top + 1, StationPaint.TEXT_SECONDARY);
-        int y = top + 13;
-        CyberwareDefinition.Variant v = selectedVariant();
-        double sign = this.selectedInstalled ? -1.0D : 1.0D;
-        Player who = getPlayer();
-        y = compareRow(g, x, w, y, "生命", hpMax(who),
-                statOf(v, CyberwareDefinition.Stats.MAX_HEALTH) * sign, false);
-        y = compareRow(g, x, w, y, "护盾", shieldMax(who),
-                statOf(v, CyberwareDefinition.Stats.SHIELD) * sign, false);
-        compareRow(g, x, w, y, "恢复", shieldRegen(who),
-                statOf(v, CyberwareDefinition.Stats.SHIELD_REGEN) * sign, true);
-    }
-
-    private int compareRow(GuiGraphicsExtractor g, int x, int w, int y, String label,
-                           double now, double delta, boolean decimal) {
-        boolean changed = Math.abs(delta) > 0.001D;
-        String left = num(now, decimal) + label;
-        String right = num(now + delta, decimal) + label;
-        g.text(this.font, Component.literal(left), x, y, StationPaint.TEXT_SECONDARY);
-        String arrow = "→";
-        g.text(this.font, Component.literal(arrow), x + (w - this.font.width(arrow)) / 2, y,
-                StationPaint.TEXT_DISABLED);
-        int rw = this.font.width(right);
-        g.text(this.font, Component.literal(right), x + w - rw, y,
-                changed ? StationPaint.ACCENT_CYAN : StationPaint.TEXT_SECONDARY);
-        return y + 11;
-    }
-
-    private static String num(double value, boolean decimal) {
-        return decimal ? String.format(Locale.ROOT, "%.1f", value) : String.valueOf(Math.round(value));
-    }
-
-    /** 没选中义体时，右栏显示当前部位的信息（点部位只切这里，不执行安装）。 */
-    private void drawPartInfo(GuiGraphicsExtractor g, int dx, int dw) {
-        CyberwareSlot part = this.selectedPart;
-        if (part == null) {
-            g.text(this.font, Component.literal("点左侧人体选择部位"), dx, cardTop + 18,
-                    StationPaint.TEXT_DISABLED);
-            return;
-        }
-        String label = this.font.plainSubstrByWidth(labelOf(part), dw);
-        g.text(this.font, Component.literal(label), dx, cardTop + 18, StationPaint.TEXT_PRIMARY);
-
-        int usedInSlot = 0;
-        for (String id : installedIds()) {
-            CyberwareDefinition def = CyberwareDefinitions.byId(id);
-            if (def != null && def.slot() == part) {
-                usedInSlot++;
-            }
-        }
-        StationPaint.groupBar(g, dx, cardTop + 34, 9);
-        g.text(this.font, Component.literal("本部位"), dx + 6, cardTop + 35, StationPaint.TEXT_SECONDARY);
-        g.text(this.font, Component.literal("已装 " + usedInSlot + "/" + Math.max(1, part.maxCount())),
-                dx, cardTop + 48, StationPaint.TEXT_PRIMARY);
-        g.text(this.font, Component.literal("可安装 " + listFor(part).size() + " 件"), dx, cardTop + 59,
-                StationPaint.TEXT_SECONDARY);
-
-        Player who = getPlayer();
-        StationPaint.groupBar(g, dx, cardTop + 74, 9);
-        g.text(this.font, Component.literal("当前属性"), dx + 6, cardTop + 75,
-                StationPaint.TEXT_SECONDARY);
-        g.text(this.font, Component.literal(Math.round(hpMax(who)) + "生命值"), dx, cardTop + 88,
-                StationPaint.TEXT_PRIMARY);
-        g.text(this.font, Component.literal(Math.round(shieldMax(who)) + "护盾量"), dx, cardTop + 99,
-                StationPaint.TEXT_PRIMARY);
-        g.text(this.font, Component.literal(num(shieldRegen(who), true) + "/s恢复"), dx, cardTop + 110,
-                StationPaint.TEXT_SECONDARY);
-    }
-
-    /** 英文名：定义表没有独立英文字段，用注册 id 推导（待核实是否有更正规的来源）。 */
-    private static String englishName(CyberwareDefinition def) {
-        return def.id().toUpperCase(Locale.ROOT).replace('_', ' ');
-    }
-
-    // ---- 底部：快捷栏标签 + 安装按钮 ----------------------------------
-
-    private void drawBottom(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        String reason = installBlockReason();
-        boolean ready = reason == null;
-        boolean hovered = ready && this.isHovering(btnX, btnY, btnW, btnH, mouseX, mouseY);
-
-        // 新稿：按钮左边一行「正在准备安装义体…」（快捷栏已按主人要求删除）
-        String prep = this.selectedDef == null ? "选一件义体开始安装"
-                : (this.selectedInstalled ? "正在准备卸下义体…"
-                        : "正在准备安装义体… " + this.font.plainSubstrByWidth(this.selectedDef.displayName(), 70));
-        g.text(this.font, Component.literal(this.font.plainSubstrByWidth(prep, btnX - midX - 8)),
-                midX, btnY + 5, StationPaint.TEXT_DISABLED);
-
-        StationPaint.button(g, btnX, btnY, btnW, btnH, ready, hovered);
-        String label = this.selectedInstalled ? "确认卸下" : "确认安装";
-        int fg = !ready ? StationPaint.TEXT_DISABLED
-                : (hovered ? StationPaint.ACCENT_CYAN : StationPaint.TEXT_PRIMARY);
-        g.text(this.font, Component.literal(label), btnX + (btnW - this.font.width(label)) / 2,
-                btnY + 5, fg);
-
-        if (!ready) {
-            String why = this.font.plainSubstrByWidth(reason, btnW + 40);
-            g.text(this.font, Component.literal(why), btnX + (btnW - this.font.width(why)) / 2,
-                    btnY - 11, StationPaint.WARN_AMBER);
-        }
-    }
-
-    /**
-     * 底部按钮为什么不能点；{@code null} = 可以点。
-     *
-     * <p>预检用的是服务端同一份 {@link CyberwareStationService#validateInstall}（纯函数，不改状态），
-     * 所以「置灰」和「服务端真正拒绝」的理由不会打架。
-     */
-    private String installBlockReason() {
-        if (this.selectedDef == null) {
-            return "先选中一件义体";
-        }
-        if (this.selectedInstalled) {
-            return null; // 卸载不预判，交给服务端
-        }
-        Player player = getPlayer();
-        if (player == null) {
-            return "玩家数据未就绪";
-        }
-        // v0.5.4：安装材料从背包取（没有送料槽了）。定位规则与服务端**同一个方法**，
-        // 否则会出现「界面说能装、服务端却扣了另一格」。
-        int at = CyberwareStationService.findInventorySlot(player, this.selectedDef.id());
-        if (at < 0) {
-            return "背包里没有这件义体";
-        }
-        ItemStack stack = player.getInventory().getItem(at);
-        return CyberwareStationService.validateInstall(this.selectedDef, CyberwareItem.dataOf(stack),
-                CyberwareInstallation.of(player));
-    }
-
-    // ==================================================================
-    // 安装 / 卸载（客户端只发请求，服务端裁决）
-    // ==================================================================
-
+    /** 点「安装」：本地预检 → 发请求。预检用的是服务端同一份 {@code validateInstall}。 */
     private void requestInstall() {
         CyberwareDefinition def = this.selectedDef;
         if (def == null) {
-            setStatus("先选中一件义体", true);
+            setStatus("先在左侧选一件义体", true);
             return;
         }
-        Player player = getPlayer();
-        if (player == null) {
+        int slot = installSourceSlot();
+        if (slot < 0) {
+            setStatus("操作台槽里没有「" + def.displayName() + "」", true);
             return;
         }
-        int at = CyberwareStationService.findInventorySlot(player, def.id());
-        if (at < 0) {
-            setStatus("背包里没有「" + def.displayName() + "」", true);
-            return;
-        }
-        CyberwareData data = CyberwareItem.dataOf(player.getInventory().getItem(at));
+        Player player = this.minecraft.player;
+        CyberwareData data = CyberwareItem.dataOf(this.menu.getImplantContainer().getItem(slot));
         String problem = CyberwareStationService.validateInstall(def, data, CyberwareInstallation.of(player));
         if (problem != null) {
             setStatus(problem, true);
             return;
         }
-        // 只报型号，扣哪一格由服务端 findInventorySlot 裁决（两端同一条规则）
-        ClientPlayNetworking.send(CyberwareActionPayload.install(this.menu.containerId, def.id()));
+        ClientPacketDistributor.sendToServer(
+                CyberwareActionPayload.install(this.menu.containerId, slot));
         setStatus("已发送安装请求：" + def.displayName(), false);
     }
 
+    /** 点「卸载」：本地预检 → 发请求（带 defId，服务端据此定位要卸哪一件）。 */
     private void requestUninstall() {
-        requestUninstallOf(this.selectedDef);
-    }
-
-    /** 卸下指定的那件（确认框点「确认」后走这里）。 */
-    private void requestUninstallOf(CyberwareDefinition def) {
+        CyberwareDefinition def = this.selectedDef;
         if (def == null) {
-            setStatus("先选中一件义体", true);
+            setStatus("先在左侧选一件义体", true);
             return;
         }
-        if (!this.selectedInstalled) {
+        if (!isSelectedInstalled()) {
             setStatus("身上没有装「" + def.displayName() + "」", true);
             return;
         }
-        ClientPlayNetworking.send(CyberwareActionPayload.uninstall(this.menu.containerId, def.id()));
+        ClientPacketDistributor.sendToServer(
+                CyberwareActionPayload.uninstall(this.menu.containerId, def.id()));
         setStatus("已发送卸载请求：" + def.displayName(), false);
     }
 
@@ -961,390 +353,14 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
         return !this.status.isEmpty() && Util.getMillis() - this.statusAt < STATUS_MILLIS;
     }
 
-    // ==================================================================
-    // 交互
-    // ==================================================================
+    // ------------------------------------------------------------------
+    // 分类树
+    // ------------------------------------------------------------------
 
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() != 0) {
-            return super.mouseClicked(event, doubleClick);
-        }
-        double mx = event.x();
-        double my = event.y();
-
-        // ⓪ 确认框打开时：模态，只认「确认 / 取消」
-        if (this.pendingUninstall != null) {
-            int okX = confirmX + 16;
-            int btnY2 = confirmY + CONFIRM_H - 28;
-            int cancelX = confirmX + CONFIRM_W - 16 - CONFIRM_BTN_W;
-            if (this.isHovering(okX, btnY2, CONFIRM_BTN_W, CONFIRM_BTN_H, mx, my)) {
-                CyberwareDefinition target = this.pendingUninstall;
-                this.pendingUninstall = null;
-                requestUninstallOf(target);
-            } else if (this.isHovering(cancelX, btnY2, CONFIRM_BTN_W, CONFIRM_BTN_H, mx, my)) {
-                this.pendingUninstall = null;
-            }
-            return true;
-        }
-
-        // ① 右上小 ×
-        if (this.isHovering(closeX, closeY, closeS, closeS, mx, my)) {
-            this.onClose();
-            return true;
-        }
-
-        // ② 安装 / 卸载按钮
-        if (this.isHovering(btnX, btnY, btnW, btnH, mx, my)) {
-            String reason = installBlockReason();
-            if (reason == null) {
-                if (this.selectedInstalled) {
-                    requestUninstall();
-                } else {
-                    requestInstall();
-                }
-            } else {
-                setStatus(reason, true);
-            }
-            return true;
-        }
-
-        // ③ 已安装格：单击看详情，双击卸下（确认框）
-        for (HitCell cell : this.installedCells) {
-            if (isInside(mx, my, cell.x(), cell.y(), cell.w(), cell.h())) {
-                CyberwareDefinition def = CyberwareDefinitions.byId(cell.defId());
-                if (doubleClick && def != null) {
-                    this.selectedDef = def;
-                    this.selectedInstalled = true;
-                    this.pendingUninstall = def;
-                    return true;
-                }
-                if (def == this.selectedDef && this.selectedInstalled) {
-                    this.selectedDef = null;
-                    this.selectedInstalled = false;
-                } else {
-                    this.selectedDef = def;
-                    this.selectedInstalled = true;
-                }
-                return true;
-            }
-        }
-
-        // ④ 列表（拖动与点选在 release 里区分）
-        if (isInside(mx, my, this.leftPos + listX, this.topPos + listTop, listW,
-                listBottom - listTop)) {
-            this.draggingList = true;
-            this.pressY = my;
-            this.dragStartY = my;
-            this.pressCard = null;
-            for (HitCard card : this.listCards) {
-                if (isInside(mx, my, card.x(), card.y(), card.w(), card.h())) {
-                    this.pressCard = card.def();
-                    break;
-                }
-            }
-            return true;
-        }
-
-        // ⑤ 人体部位
-        StationBodyMap.Part part = StationBodyMap.partAt(
-                this.leftPos + bodyX, this.topPos + bodyY, mx, my);
-        if (part != null) {
-            selectPart(part.slot());
-            return true;
-        }
-
-        // ⑥ 点空白
-        if (this.selectedDef != null || this.selectedInstalled || this.selectedPart != null) {
-            clearPart();
-            return true;
-        }
-        return super.mouseClicked(event, doubleClick);
+    private static Identifier slotIcon(CyberwareSlot slot) {
+        return Identifier.fromNamespaceAndPath(Cyberware.MODID,
+                "textures/gui/slot/slot_" + slot.name().toLowerCase(Locale.ROOT) + ".png");
     }
-
-    @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        if (this.draggingList) {
-            this.listScroll -= (int) Math.round(event.y() - this.pressY);
-            this.pressY = event.y();
-            int maxScroll = maxListScroll(listFor(this.selectedPart).size());
-            this.listScroll = Math.max(0, Math.min(this.listScroll, maxScroll));
-            return true;
-        }
-        return super.mouseDragged(event, dragX, dragY);
-    }
-
-    @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
-        if (this.draggingList) {
-            boolean tapped = Math.abs(event.y() - this.dragStartY) < 4.0D;
-            this.draggingList = false;
-            CyberwareDefinition card = this.pressCard;
-            this.pressCard = null;
-            if (tapped && card != null) {
-                // 点击选中、再点取消
-                if (card == this.selectedDef && !this.selectedInstalled) {
-                    this.selectedDef = null;
-                } else {
-                    this.selectedDef = card;
-                    this.selectedInstalled = false;
-                    this.selectedPart = card.slot();
-                }
-            }
-            clampListScroll();
-            return true;
-        }
-        return super.mouseReleased(event);
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (isInside(mouseX, mouseY, this.leftPos + listX, this.topPos + listTop, listW,
-                listBottom - listTop)) {
-            this.listScroll -= (int) (scrollY * (CARD_H + CARD_GAP));
-            clampListScroll();
-            return true;
-        }
-        // 右栏「加成及效果」滚动
-        if (isInside(mouseX, mouseY, this.leftPos + detailX, this.topPos + cardTop, detailW, cardH)) {
-            this.detailScroll = Math.max(0, this.detailScroll - (int) Math.round(scrollY));
-            return true;
-        }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-    }
-
-    private void clampListScroll() {
-        int maxScroll = maxListScroll(listFor(this.selectedPart).size());
-        this.listScroll = Math.max(0, Math.min(this.listScroll, maxScroll));
-    }
-
-    /**
-     * 切换部位：中栏列表跟着换，右栏回到部位信息（不自动选中任何义体）。
-     *
-     * <p><b>再点同一部位 = 取消选中</b>（设计稿「点击选中 → 再点取消」）。
-     * 取消后 {@code selectedPart == null}，全链路都吃 null：{@link #listFor} 返回空表、
-     * 右栏 {@link #drawPartInfo} 已写「点左侧人体选择部位」、{@link #labelOf} 返回空串、
-     * 人体图 draw 收到 null 就不画高亮。
-     */
-    private void selectPart(CyberwareSlot slot) {
-        if (slot == this.selectedPart) {
-            clearPart();
-            return;
-        }
-        this.selectedPart = slot;
-        this.selectedDef = null;
-        this.selectedInstalled = false;
-        this.listScroll = 0;
-    }
-
-    /** 取消部位选中：中栏回空态、右栏回到「点左侧人体选择部位」。 */
-    private void clearPart() {
-        this.selectedPart = null;
-        this.selectedDef = null;
-        this.selectedInstalled = false;
-        this.listScroll = 0;
-    }
-
-    /** 快捷栏第 {@code i} 格在 {@code menu.slots} 里的下标；菜单结构异常时返回 -1。 */
-
-
-    /** 鼠标落在第几个快捷栏格上（返回 menu.slots 下标，-1 = 没有）。{@code getHoveredSlot} 在 26.x 是私有的，自己算。 */
-
-
-    private Player getPlayer() {
-        return this.minecraft == null ? null : this.minecraft.player;
-    }
-
-    private static boolean isInside(double mx, double my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
-    }
-
-    // ==================================================================
-    // 缩略图 / 简称 / 属性取值 / 浮层
-    // ==================================================================
-
-    /**
-     * 缩略图入口（新稿的「图片」位）。<b>将来换真插画只改这一个方法</b>：
-     * 先找 {@code textures/gui/thumb/<defId>.png}，没有就退回 32x32 的 item 图标。
-     *
-     * <p>尺寸都取 32 的整数分之一（16 / 32），避免非整数倍缩放把像素糊掉。
-     */
-    private Identifier thumbnail(String defId) {
-        Identifier cached = THUMBS.get(defId);
-        if (cached != null) {
-            return cached;
-        }
-        Identifier art = Identifier.fromNamespaceAndPath(Cyberware.MODID,
-                "textures/gui/thumb/" + defId + ".png");
-        Identifier use = resourceExists(art) ? art
-                : Identifier.fromNamespaceAndPath(Cyberware.MODID, "textures/item/" + defId + ".png");
-        THUMBS.put(defId, use);
-        return use;
-    }
-
-    private boolean resourceExists(Identifier id) {
-        if (this.minecraft == null) {
-            return false;
-        }
-        var manager = this.minecraft.getResourceManager();
-        return manager != null && !manager.getResourceStack(id).isEmpty();
-    }
-
-    private void drawThumb(GuiGraphicsExtractor g, String defId, int x, int y, int size) {
-        drawIcon(g, thumbnail(defId), x, y, size);
-    }
-
-    /**
-     * 放大绘制文字（新稿的字号层级：标题 1.6x、分组 1.15x、正文 1.0）。
-     *
-     * <p>{@code GuiGraphicsExtractor.pose()} 返回 {@code Matrix3x2fStack}（javap 核实过），
-     * pushMatrix / translate / scale / popMatrix 都是 joml 的标准方法，没有凭记忆写的签名。
-     */
-    private void textScaled(GuiGraphicsExtractor g, String text, int x, int y, float scale, int color) {
-        g.pose().pushMatrix();
-        g.pose().translate((float) x, (float) y);
-        g.pose().scale(scale, scale);
-        g.text(this.font, Component.literal(text), 0, 0, color);
-        g.pose().popMatrix();
-    }
-
-    /**
-     * 已安装格里的简称（新稿：{@code 军用科技·斯安威斯坦"远地点" -> 远地点}）。
-     *
-     * <p>规则按优先级：① 引号里的内容（中英文引号都认）② 最后一个 · 或空格之后那段 ③ 原名截断。
-     * 要调规则只改这一处。
-     */
-    private static String shortName(CyberwareDefinition def) {
-        String full = def == null ? "" : def.displayName();
-        if (full.isEmpty()) {
-            return "";
-        }
-        // ① 引号内：中英文/书名号都认（「远地点」/“远地点”/"远地点"）
-        String[][] quotes = {{"\u300c", "\u300d"}, {"\u201c", "\u201d"}, {"\"", "\""}, {"\u300e", "\u300f"}};
-        for (String[] pair : quotes) {
-            int a = full.indexOf(pair[0]);
-            int b = a < 0 ? -1 : full.indexOf(pair[1], a + pair[0].length());
-            if (a >= 0 && b > a + pair[0].length()) {
-                return full.substring(a + pair[0].length(), b);
-            }
-        }
-        // ② 最后一个 · 之后（也认 ・ / • / ／ / ））
-        int cut = -1;
-        for (char sep : new char[] {'\u00b7', '\u30fb', '\u2022', '\u3001'}) {
-            cut = Math.max(cut, full.lastIndexOf(sep));
-        }
-        if (cut >= 0 && cut + 1 < full.length()) {
-            return full.substring(cut + 1);
-        }
-        // ③ 最后一个空格之后（英文名那种 "Military Tech Falcon"）
-        int space = full.lastIndexOf(' ');
-        if (space >= 0 && space + 1 < full.length()) {
-            return full.substring(space + 1);
-        }
-        // ④ 实在没有分隔符就原样（格子那边按宽度截断）
-        return full;
-    }
-
-    private static double hpMax(Player player) {
-        return player == null ? 20.0D : player.getMaxHealth();
-    }
-
-    private static double shieldMax(Player player) {
-        return player == null ? 0.0D : CyberwareStats.maxShield(player);
-    }
-
-    private static double shieldRegen(Player player) {
-        return player == null ? 0.0D : CyberwareStats.shieldRegenPerSecond(player);
-    }
-
-    /** 选中件的实际档位：已装看身上的稀有度，未装看背包里那件的稀有度，最后退回基础档。 */
-    private CyberwareDefinition.Variant selectedVariant() {
-        CyberwareDefinition def = this.selectedDef;
-        if (def == null) {
-            return null;
-        }
-        Player player = getPlayer();
-        if (player != null) {
-            CyberwareData data = this.selectedInstalled
-                    ? CyberwareInstallation.dataOf(player, def.id())
-                    : dataInInventory(player, def.id());
-            if (data != null) {
-                CyberwareDefinition.Variant variant = def.variantFor(data.rarity());
-                if (variant != null) {
-                    return variant;
-                }
-            }
-        }
-        return def.baseVariant();
-    }
-
-    private CyberwareData dataInInventory(Player player, String defId) {
-        int at = CyberwareStationService.findInventorySlot(player, defId);
-        return at < 0 ? null : CyberwareItem.dataOf(player.getInventory().getItem(at));
-    }
-
-    private static double statOf(CyberwareDefinition.Variant variant, String key) {
-        if (variant == null || variant.stats() == null) {
-            return 0.0D;
-        }
-        Double value = variant.stats().get(key);
-        return value == null ? 0.0D : value;
-    }
-
-    /** 中央提示（新稿：成功安装 xxx / 安装失败），最后 0.6 秒淡出。 */
-    private void drawToast(GuiGraphicsExtractor g) {
-        if (!statusActive()) {
-            return;
-        }
-        long remain = STATUS_MILLIS - (Util.getMillis() - this.statusAt);
-        float fade = remain < 600L ? Math.max(0.0F, remain / 600.0F) : 1.0F;
-        int color = this.statusError ? StationPaint.WARN_AMBER : StationPaint.OK_GREEN;
-        String text = this.font.plainSubstrByWidth(this.status, this.panelW - 64);
-        int boxW = this.font.width(text) + 24;
-        int boxH = 20;
-        int bx = (this.panelW - boxW) / 2;
-        int by = this.panelH / 2 - 34;
-        StationPaint.roundRect(g, bx, by, boxW, boxH, StationPaint.RADIUS_CARD,
-                StationPaint.withAlpha(StationPaint.BG_DEEP, 0.94F * fade));
-        StationPaint.drawRoundOutline(g, bx, by, boxW, boxH, StationPaint.RADIUS_CARD,
-                StationPaint.withAlpha(color, 0.85F * fade));
-        g.text(this.font, Component.literal(text), bx + 12, by + 6,
-                StationPaint.withAlpha(color, fade));
-    }
-
-    /** 双击卸下的确认框（模态）：遮罩 + 名字 + 「确认卸下 / 取消」。 */
-    private void drawConfirm(GuiGraphicsExtractor g) {
-        if (this.pendingUninstall == null) {
-            return;
-        }
-        g.fill(0, 0, this.panelW, this.panelH, 0xB4000000);
-        StationPaint.roundRect(g, confirmX, confirmY, CONFIRM_W, CONFIRM_H,
-                StationPaint.RADIUS_PANEL, StationPaint.BG_PANEL);
-        StationPaint.drawRoundOutline(g, confirmX, confirmY, CONFIRM_W, CONFIRM_H,
-                StationPaint.RADIUS_PANEL, StationPaint.withAlpha(StationPaint.WARN_AMBER, 0.55F));
-        g.text(this.font, Component.literal("确认卸下？"), confirmX + 12, confirmY + 12,
-                StationPaint.TEXT_PRIMARY);
-        String name = this.font.plainSubstrByWidth(this.pendingUninstall.displayName(), CONFIRM_W - 24);
-        g.text(this.font, Component.literal(name), confirmX + 12, confirmY + 26,
-                StationPaint.TEXT_SECONDARY);
-
-        int btnY2 = confirmY + CONFIRM_H - 28;
-        int okX = confirmX + 16;
-        int cancelX = confirmX + CONFIRM_W - 16 - CONFIRM_BTN_W;
-        StationPaint.button(g, okX, btnY2, CONFIRM_BTN_W, CONFIRM_BTN_H, true, false);
-        String ok = "确认卸下";
-        g.text(this.font, Component.literal(ok), okX + (CONFIRM_BTN_W - this.font.width(ok)) / 2,
-                btnY2 + 4, StationPaint.WARN_AMBER);
-        StationPaint.button(g, cancelX, btnY2, CONFIRM_BTN_W, CONFIRM_BTN_H, true, false);
-        String cancel = "取消";
-        g.text(this.font, Component.literal(cancel),
-                cancelX + (CONFIRM_BTN_W - this.font.width(cancel)) / 2, btnY2 + 4,
-                StationPaint.TEXT_PRIMARY);
-    }
-
-    // ==================================================================
-    // 图标 / 文案
-    // ==================================================================
 
     private static Identifier itemIcon(CyberwareDefinition def) {
         return Identifier.fromNamespaceAndPath(Cyberware.MODID, "textures/item/" + def.id() + ".png");
@@ -1353,6 +369,350 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     private static void drawIcon(GuiGraphicsExtractor g, Identifier icon, int x, int y, int size) {
         g.blit(RenderPipelines.GUI_TEXTURED, icon, x, y, 0.0F, 0.0F, size, size, 32, 32);
     }
+
+    /**
+     * 绘制分类树。
+     *
+     * <p>内容先整体排版（算出总高度），再按滚动偏移取可见区间绘制 —— 超出面板的行直接跳过，
+     * 因为 {@link GuiGraphicsExtractor} 没有公开的裁剪入口。
+     */
+    private void drawTree(GuiGraphicsExtractor g, int tx, int ty, int mouseX, int mouseY) {
+        int viewTop = ty;
+        int viewBottom = TREE_BOTTOM;
+
+        // ---- 第一遍：算出内容总高度 ----
+        int total = 0;
+        for (CyberwareSlot slot : CyberwareSlot.values()) {
+            total += ROW_H;
+            if (slot == this.expandedSlot) {
+                total += countOf(slot) * ROW_H;
+            }
+        }
+        this.contentHeight = total;
+        int viewH = viewBottom - viewTop;
+        int maxScroll = Math.max(0, total - viewH);
+        if (this.scroll > maxScroll) {
+            this.scroll = maxScroll;
+        }
+        if (this.scroll < 0) {
+            this.scroll = 0;
+        }
+
+        // ---- 第二遍：只画可见行 ----
+        int cursor = 0;
+        for (CyberwareSlot slot : CyberwareSlot.values()) {
+            int rowY = viewTop + cursor - this.scroll;
+            if (rowY + ROW_H > viewTop && rowY < viewBottom) {
+                boolean expanded = slot == this.expandedSlot;
+                // 用父类的 isHovering(int,int,int,int,double,double)：它会自己减 leftPos/topPos。
+                // 之前这里用 isInside(mouseX, mouseY, 面板坐标...) 比较的是两个不同坐标系，
+                // hover 高亮实际偏了 (leftPos, topPos)（点击不受影响，因为那用的是绝对坐标）。
+                boolean hovered = this.isHovering(tx, rowY, TREE_W, ROW_H, mouseX, mouseY);
+                if (hovered) {
+                    g.fill(tx, rowY, tx + TREE_W, rowY + ROW_H, HOVER_BG);
+                }
+                drawIcon(g, slotIcon(slot), tx + 2, rowY + 1, 12);
+                int nameColor = hovered || expanded ? ACCENT : TEXT;
+                g.text(this.font, Component.literal(slot.displayName()), tx + 18, rowY + 3, nameColor);
+                // 右侧箭头
+                String arrow = expanded ? "v" : ">";
+                g.text(this.font, Component.literal(arrow), tx + TREE_W - 10, rowY + 3, expanded ? ACCENT : DIM);
+                // 命中区存的是**屏幕绝对坐标**，鼠标事件用的就是这个坐标系
+                this.treeRows.add(new HitRow(tx + this.leftPos, rowY + this.topPos,
+                        TREE_W, ROW_H, slot, null));
+            }
+            cursor += ROW_H;
+
+            if (slot != this.expandedSlot) {
+                continue;
+            }
+            for (CyberwareDefinition def : CyberwareDefinitions.all().values()) {
+                if (def.slot() != slot) {
+                    continue;
+                }
+                rowY = viewTop + cursor - this.scroll;
+                if (rowY + ROW_H > viewTop && rowY < viewBottom) {
+                    boolean sel = def == this.selectedDef;
+                    boolean hovered = this.isHovering(tx + 8, rowY, TREE_W - 8, ROW_H, mouseX, mouseY);
+                    if (sel || hovered) {
+                        g.fill(tx + 8, rowY, tx + TREE_W, rowY + ROW_H, sel ? SEL_BG : HOVER_BG);
+                    }
+                    if (sel) {
+                        g.fill(tx + 8, rowY, tx + 10, rowY + ROW_H, ACCENT);
+                    }
+                    drawIcon(g, itemIcon(def), tx + 13, rowY + 1, 12);
+                    CyberwareDefinition.Variant base = def.baseVariant();
+                    int color = base == null ? DIM : base.rarity().color();
+                    String name = this.font.plainSubstrByWidth(def.displayName(), TREE_W - 44);
+                    g.text(this.font, Component.literal(name), tx + 28, rowY + 3,
+                            sel ? ACCENT : (hovered ? ACCENT : color));
+                    // 稀有度简写
+                    if (base != null) {
+                        String tag = base.rarity().displayName();
+                        tag = tag.substring(0, Math.min(1, tag.length()));
+                        g.text(this.font, Component.literal(tag), tx + TREE_W - 12, rowY + 3, color);
+                    }
+                    this.treeRows.add(new HitRow(tx + 8 + this.leftPos, rowY + this.topPos,
+                            TREE_W - 8, ROW_H, slot, def));
+                }
+                cursor += ROW_H;
+            }
+        }
+
+        // ---- 滚动条 ----
+        if (total > viewH && total > 0) {
+            int barX = tx + TREE_W - 2;
+            int barH = Math.max(12, viewH * viewH / total);
+            int barY = viewTop + (viewH - barH) * this.scroll / Math.max(1, maxScroll);
+            g.fill(barX, viewTop, barX + 2, viewBottom, 0x33FFFFFF);
+            g.fill(barX, barY, barX + 2, barY + barH, ACCENT);
+        }
+    }
+
+    /** 高亮当前分类对应的那个义体槽，让「列表 ↔ 槽位」的对应关系一眼可见。 */
+    private void drawSelectedImplantFrame(GuiGraphicsExtractor g) {
+        if (this.expandedSlot == null) {
+            return;
+        }
+        int index = this.expandedSlot.ordinal();
+        if (index >= CyberwareStationMenu.IMPLANT_SLOT_COUNT || index >= this.menu.slots.size()) {
+            return;
+        }
+        Slot slot = this.menu.slots.get(index);
+        // 同样在相对面板的坐标系里
+        int sx = slot.x;
+        int sy = slot.y;
+        g.fill(sx - 1, sy - 1, sx + 17, sy, ACCENT);
+        g.fill(sx - 1, sy + 16, sx + 17, sy + 17, ACCENT);
+        g.fill(sx - 1, sy - 1, sx, sy + 17, ACCENT);
+        g.fill(sx + 16, sy - 1, sx + 17, sy + 17, ACCENT);
+    }
+
+    private static int countOf(CyberwareSlot slot) {
+        int n = 0;
+        for (CyberwareDefinition def : CyberwareDefinitions.all().values()) {
+            if (def.slot() == slot) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    // ------------------------------------------------------------------
+    // 右侧详情
+    // ------------------------------------------------------------------
+
+    private void drawDetail(GuiGraphicsExtractor g, int dx, int dy) {
+        CyberwareDefinition def = this.selectedDef;
+        if (def == null) {
+            g.text(this.font, Component.literal("（未选择义体）"), dx, dy, DIM);
+            return;
+        }
+
+        CyberwareDefinition.Variant base = def.baseVariant();
+        int accent = base == null ? ACCENT : base.rarity().color();
+        boolean installed = CyberwareInstallation.has(this.minecraft.player, def.id());
+
+        // 图标 + 名称
+        drawIcon(g, itemIcon(def), dx, dy, 28);
+        int textX = dx + 34;
+        g.text(this.font, Component.literal(def.displayName()), textX, dy + 2, accent);
+        g.text(this.font, Component.literal(def.slot().displayName()), textX, dy + 13, DIM);
+        if (base != null) {
+            g.text(this.font, Component.literal(base.rarity().displayName()), textX, dy + 24, accent);
+        }
+        if (installed) {
+            // 已装标记：告诉玩家「卸载」按钮现在有意义
+            String tag = "已装";
+            g.text(this.font, Component.literal(tag), dx + PANEL_W - 22 - this.font.width(tag),
+                    dy + 2, ACCENT);
+        }
+        dy += 34;
+
+        if (base == null) {
+            g.text(this.font, Component.literal("（该型号无数值）"), dx, dy, DIM);
+            return;
+        }
+
+        dy = section(g, dx, dy, "容量 " + base.capacity());
+
+        // 按钮占着最下面一行，内容超过就截断（原来会直接画到按钮/面板外）
+        int contentBottom = BTN_Y - 4;
+        for (var entry : base.stats().entrySet()) {
+            if (dy + 9 > contentBottom) {
+                g.text(this.font, Component.literal("…"), dx, dy, DIM);
+                return;
+            }
+            g.text(this.font, Component.literal(statLabel(entry.getKey())), dx, dy, DIM);
+            String v = formatStat(entry.getKey(), entry.getValue());
+            g.text(this.font, Component.literal(v), dx + 96, dy, TEXT);
+            dy += 10;
+        }
+
+        // 全部变体（稀有度 + 容量）
+        if (def.variants() != null && def.variants().size() > 1 && dy + 15 <= contentBottom) {
+            dy += 4;
+            g.text(this.font, Component.literal("型号 / 稀有度"), dx, dy, ACCENT);
+            dy += 11;
+            for (CyberwareDefinition.Variant v : def.variants()) {
+                if (dy + 9 > contentBottom) {
+                    g.text(this.font, Component.literal("…"), dx, dy, DIM);
+                    return;
+                }
+                g.text(this.font, Component.literal(v.rarity().displayName()), dx, dy, v.rarity().color());
+                g.text(this.font, Component.literal("容量 " + v.capacity()), dx + 60, dy, DIM);
+                dy += 10;
+            }
+        }
+    }
+
+    private int section(GuiGraphicsExtractor g, int dx, int dy, String label) {
+        g.text(this.font, Component.literal(label), dx, dy, TEXT);
+        return dy + 13;
+    }
+
+    // ------------------------------------------------------------------
+    // 交互
+    // ------------------------------------------------------------------
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == 0) {
+            // ① 先判两个操作按钮：命中就发请求，并且**不再交给原版槽位处理**
+            //    （否则同一次点击会既发安装请求、又去抓起操作台槽里的那件义体）
+            if (this.isHovering(BTN_INSTALL_X, BTN_Y, BTN_W, BTN_H, event.x(), event.y())) {
+                requestInstall();
+                return true;
+            }
+            if (this.isHovering(BTN_UNINSTALL_X, BTN_Y, BTN_W, BTN_H, event.x(), event.y())) {
+                requestUninstall();
+                return true;
+            }
+            // ② 落在列表区域内 → 记下起点，接下来可能是拖动
+            if (isInside(event.x(), event.y(), this.leftPos + TREE_X, this.topPos + TREE_TOP,
+                    TREE_W, TREE_BOTTOM - TREE_TOP)) {
+                this.draggingTree = true;
+                this.lastDragY = event.y();
+            }
+            // ③ 点在底部义体槽上 → 树切到该槽位对应的分类，只列出能装进去的义体
+            //    （槽位本身保持原版行为：可以点起来/放下义体，用来把快捷栏的物品放进义体槽）
+            int implantIndex = implantSlotIndexAt(event.x(), event.y());
+            if (implantIndex >= 0) {
+                selectImplantSlot(implantIndex);
+                // 槽里正好有义体 → 顺手把详情面板切到它，玩家接着就能点「安装」
+                ItemStack inSlot = this.menu.getImplantContainer().getItem(implantIndex);
+                if (!inSlot.isEmpty() && inSlot.getItem() instanceof CyberwareItem item) {
+                    CyberwareDefinition def = item.definition();
+                    if (def != null) {
+                        this.selectedDef = def;
+                    }
+                }
+                return super.mouseClicked(event, doubleClick);
+            }
+            for (HitRow row : this.treeRows) {
+                if (!isInside(event.x(), event.y(), row.x(), row.y(), row.w(), row.h())) {
+                    continue;
+                }
+                if (row.def() != null) {
+                    this.selectedDef = row.def();
+                } else {
+                    this.expandedSlot = (this.expandedSlot == row.slot()) ? null : row.slot();
+                    this.scroll = 0;
+                    CyberwareDefinition first = firstOf(row.slot());
+                    if (first != null) {
+                        this.selectedDef = first;
+                    }
+                }
+                return true;
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    /**
+     * 手机上**没有滚轮** —— 触摸屏不会触发 {@code mouseScrolled}，
+     * 所以列表必须支持「按住拖动」。拖动期间按纵向位移直接推 scroll。
+     */
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (this.draggingTree) {
+            this.scroll -= (int) Math.round(event.y() - this.lastDragY);
+            this.lastDragY = event.y();
+            clampScroll();
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        this.draggingTree = false;
+        return super.mouseReleased(event);
+    }
+
+    private void clampScroll() {
+        int viewH = TREE_BOTTOM - TREE_TOP;
+        int maxScroll = Math.max(0, this.contentHeight - viewH);
+        this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (isInside(mouseX, mouseY, this.leftPos + TREE_X, this.topPos + TREE_TOP,
+                TREE_W, TREE_BOTTOM - TREE_TOP)) {
+            this.scroll -= (int) (scrollY * ROW_H * 2);
+            int maxScroll = Math.max(0, this.contentHeight - (TREE_BOTTOM - TREE_TOP));
+            this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    /**
+     * 鼠标落在第几个义体槽上（-1 = 没有）。
+     *
+     * <p>{@code getHoveredSlot} 在 26.x 是私有的，所以这里按槽位坐标自己算。
+     */
+    private int implantSlotIndexAt(double mouseX, double mouseY) {
+        int count = Math.min(CyberwareStationMenu.IMPLANT_SLOT_COUNT, this.menu.slots.size());
+        for (int i = 0; i < count; i++) {
+            Slot slot = this.menu.slots.get(i);
+            int sx = this.leftPos + slot.x;
+            int sy = this.topPos + slot.y;
+            if (mouseX >= sx && mouseX < sx + 16 && mouseY >= sy && mouseY < sy + 16) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** 选中某个义体槽：展开它对应的分类，并挑出第一个型号。 */
+    private void selectImplantSlot(int index) {
+        CyberwareSlot slot = CyberwareSlot.byIndexSafe(index);
+        this.expandedSlot = slot;
+        this.scroll = 0;
+        CyberwareDefinition first = firstOf(slot);
+        if (first != null) {
+            this.selectedDef = first;
+        }
+    }
+
+    private static boolean isInside(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+
+    private static CyberwareDefinition firstOf(CyberwareSlot slot) {
+        for (CyberwareDefinition def : CyberwareDefinitions.all().values()) {
+            if (def.slot() == slot) {
+                return def;
+            }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // 文案
+    // ------------------------------------------------------------------
 
     private static String statLabel(String key) {
         return switch (key) {
@@ -1382,8 +742,6 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
             case "spread_distance" -> "散布距离";
             case "tier" -> "位阶";
             case "kill_heal" -> "击败恢复";
-            case "shield" -> "护盾量";
-            case "shield_regen" -> "护盾恢复";
             default -> key;
         };
     }
@@ -1394,9 +752,6 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
             case "duration", "cooldown" -> trim(value) + "s";
             case "ram", "buffer", "slots", "tier", "ultimate_cost", "stealth_cost" -> trim(value);
             case "ram_regen" -> "+" + trim(value) + "/min";
-            case "shield" -> "+" + trim(value);
-            case "shield_regen" -> "+" + trim(value) + "/s";
-            case "max_health" -> "+" + trim(value);
             default -> (value >= 0 ? "+" : "") + trim(value) + "%";
         };
     }
