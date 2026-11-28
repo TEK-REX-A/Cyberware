@@ -1,0 +1,17 @@
+{
+    "vertex": "cyberware:post/screenquad",
+    "fragment": "cyberware:post/copy",
+    "attributes": [
+        "Position"
+    ],
+    "samplers": [
+        {
+            "name": "DiffuseSampler"
+        }
+    ],
+    "uniforms": [
+        { "name": "ProjMat", "type": "matrix4x4", "count": 1, "values": [ 0.0 ] },
+        { "name": "InSize", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+        { "name": "OutSize", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] }
+    ]
+}

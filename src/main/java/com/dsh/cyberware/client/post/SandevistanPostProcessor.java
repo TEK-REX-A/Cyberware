@@ -13,9 +13,16 @@ import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
 /**
  * 斯安威斯坦 · 屏幕后处理（边缘径向模糊 + 内侧压缩 + 色散）。
  *
- * <p>效果本体是 {@code assets/cyberware/shaders/post/sandevistan_edge.fsh}，
- * 通过 {@code post_effect/sandevistan.json} 组成一条 PostChain：
- * 读 {@code minecraft:main} → 写 {@code swap} → 再原样拷回 {@code minecraft:main}。
+ * <p>1.21.1 的资产布局（和 1.21.2+ / 26.x 完全不同，改了会加载失败）：
+ * <ul>
+ *   <li>{@code assets/cyberware/shaders/post/sandevistan.json} —— PostChain 链，
+ *       {@code targets/passes(intarget, outtarget)} 老 schema；</li>
+ *   <li>{@code assets/cyberware/shaders/program/post/*.json} —— 每个 pass 的“程序”定义
+ *       （{@code vertex/fragment/attributes/samplers/uniforms}）；
+ *       {@code EffectInstance} 用 {@code <ns>:<path>} 自动拼 {@code shaders/program/<path>.json|.vsh|.fsh}；</li>
+ *   <li>{@code assets/cyberware/shaders/program/post/*.vsh|*.fsh} —— 真正的 GLSL。</li>
+ * </ul>
+ * 链的形状：读 {@code minecraft:main} → 写 {@code swap} → 再原样拷回 {@code minecraft:main}。
  *
  * <h3>1.21.1 的移植要点（和 26.x 的差别很大）</h3>
  * <ul>
@@ -39,8 +46,17 @@ import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
  */
 public final class SandevistanPostProcessor {
 
-    /** post_effect/sandevistan.json（id 不带目录前缀）。 */
-    private static final ResourceLocation CHAIN_ID = ResourceLocation.fromNamespaceAndPath("cyberware", "sandevistan");
+    /**
+     * 后处理链的**完整资源路径**。
+     *
+     * <p>1.21.1 的 {@code PostChain.load} 直接 {@code resourceProvider.getResourceOrThrow(id)}，
+     * 内部不做任何目录拼接（javap 确认：类里没有 "shaders" 之类的路径常量），
+     * 所以这里必须写全 {@code shaders/post/sandevistan.json}；
+     * 写成 {@code cyberware:sandevistan} 就是线上那条
+     * {@code FileNotFoundException: cyberware:sandevistan}（后处理永久不生效）。
+     */
+    private static final ResourceLocation CHAIN_ID =
+            ResourceLocation.fromNamespaceAndPath("cyberware", "shaders/post/sandevistan.json");
 
     // ---- 效果参数。TODO(主人填写): 这些是手感初值，按观感调 ----
     private static final float STRENGTH = 0.085F;
@@ -84,6 +100,10 @@ public final class SandevistanPostProcessor {
 
     private static boolean diagnosed;
     private static boolean chainMissingLogged;
+    /** 一次性诊断：链加载成功（真机日志里能直接看到断点是否已通）。 */
+    private static boolean chainLoadedLogged;
+    /** 一次性诊断：因为强度不足而早退（配 {@link #diagnosed} 一起看，能区分「没跑」和「跑了没强度」）。 */
+    private static boolean idleSkipLogged;
 
     /**
      * 自己持有的后处理链。
@@ -197,6 +217,10 @@ public final class SandevistanPostProcessor {
         }
         try {
             if (intensity <= 0.001F) {
+                if (!idleSkipLogged) {
+                    idleSkipLogged = true;
+                    Cyberware.LOGGER.info("[cyberware][diag] 后处理早退: 强度未达阈值（特效关闭期属正常）");
+                }
                 return;
             }
             Minecraft minecraft = Minecraft.getInstance();
@@ -230,11 +254,16 @@ public final class SandevistanPostProcessor {
                 chain.resize(width, height);
                 chainWidth = width;
                 chainHeight = height;
+                if (!chainLoadedLogged) {
+                    chainLoadedLogged = true;
+                    Cyberware.LOGGER.info("[cyberware][diag] 后处理链已加载: cyberware:shaders/post/sandevistan.json");
+                }
             } catch (Throwable t) {
                 if (!chainMissingLogged) {
                     chainMissingLogged = true;
                     Cyberware.LOGGER.warn("[cyberware] PostChain 加载失败，后处理不会生效"
-                            + "（check assets/cyberware/post_effect/sandevistan.json）", t);
+                            + "（check assets/cyberware/shaders/post/sandevistan.json 与 "
+                            + "assets/cyberware/shaders/program/post/*.json）", t);
                 }
                 return null;
             }
