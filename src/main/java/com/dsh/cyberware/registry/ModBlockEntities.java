@@ -22,7 +22,7 @@ public final class ModBlockEntities {
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, Cyberware.MODID);
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CyberwareStationBlockEntity>> CYBERWARE_STATION =
-            BLOCK_ENTITIES.register("cyberware_station", () -> new BlockEntityType<>(
+            BLOCK_ENTITIES.register("cyberware_station", () -> new BlockEntityType<CyberwareStationBlockEntity>(
                     CyberwareStationBlockEntity::new,
                     Set.of(ModBlocks.CYBERWARE_STATION.get())));
 

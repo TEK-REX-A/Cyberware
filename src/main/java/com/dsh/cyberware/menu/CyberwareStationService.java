@@ -276,7 +276,7 @@ public final class CyberwareStationService {
 
     /** 按型号 id 与数据重造一件义体物品；定义表里已经没有该型号时返回空栈。 */
     private static ItemStack buildReturnStack(String defId, CyberwareData data) {
-        RegistryHolder<CyberwareItem> item = ModItems.CYBERWARE.get(defId);
+        var item = ModItems.CYBERWARE.get(defId);
         if (item == null) {
             Cyberware.LOGGER.warn("[cyberware] 卸载 {}：物品注册表里没有这个型号，物品无法归还", defId);
             return ItemStack.EMPTY;

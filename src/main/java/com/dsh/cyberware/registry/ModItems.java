@@ -34,7 +34,7 @@ public final class ModItems {
             DeferredItem<CyberwareItem> item = ITEMS.registerItem(
                     def.id(),
                     props -> new CyberwareItem(props, def.id()),
-                    props -> props.stacksTo(1));
+                    new net.minecraft.world.item.Item.Properties().stacksTo(1));
             map.put(def.id(), item);
         }
         CYBERWARE = Collections.unmodifiableMap(map);

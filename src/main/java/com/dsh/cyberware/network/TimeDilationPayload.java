@@ -26,15 +26,20 @@ public record TimeDilationPayload(int durationTicks, float ratio,
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "time_dilation"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, TimeDilationPayload> STREAM_CODEC =
-            StreamCodec.composite(
-                    ByteBufCodecs.VAR_INT, TimeDilationPayload::durationTicks,
-                    ByteBufCodecs.FLOAT, TimeDilationPayload::ratio,
-                    ByteBufCodecs.DOUBLE, TimeDilationPayload::x,
-                    ByteBufCodecs.DOUBLE, TimeDilationPayload::y,
-                    ByteBufCodecs.DOUBLE, TimeDilationPayload::z,
-                    ByteBufCodecs.FLOAT, TimeDilationPayload::radius,
-                    UUIDUtil.STREAM_CODEC, TimeDilationPayload::owner,
-                    TimeDilationPayload::new);
+            StreamCodec.of(
+                    (buf, p) -> {
+                        buf.writeVarInt(p.durationTicks());
+                        buf.writeFloat(p.ratio());
+                        buf.writeDouble(p.x());
+                        buf.writeDouble(p.y());
+                        buf.writeDouble(p.z());
+                        buf.writeFloat(p.radius());
+                        UUIDUtil.STREAM_CODEC.encode(buf, p.owner());
+                    },
+                    buf -> new TimeDilationPayload(
+                            buf.readVarInt(), buf.readFloat(),
+                            buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(),
+                            UUIDUtil.STREAM_CODEC.decode(buf)));
 
     @Override
     public CustomPacketPayload.Type<? extends CustomPacketPayload> type() {

@@ -19,13 +19,12 @@ public final class ModBlocks {
      */
     public static final DeferredBlock<CyberwareStationBlock> CYBERWARE_STATION = BLOCKS.registerBlock(
             "cyberware_station",
-            CyberwareStationBlock::new,
-            props -> props
+            props -> new CyberwareStationBlock(props
                     .mapColor(MapColor.COLOR_CYAN)
                     .strength(3.5F, 6.0F)
                     .sound(SoundType.METAL)
                     .noOcclusion()
-                    .pushReaction(PushReaction.BLOCK));
+                    .pushReaction(PushReaction.BLOCK)));
 
     private ModBlocks() {
     }

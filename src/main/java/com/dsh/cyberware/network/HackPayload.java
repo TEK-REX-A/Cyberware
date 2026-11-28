@@ -67,17 +67,19 @@ public record HackPayload(Action action, int targetEntityId, String hackId,
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "hack"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, HackPayload> STREAM_CODEC =
-            StreamCodec.composite(
-                    ByteBufCodecs.VAR_INT, p -> p.action().ordinal(),
-                    ByteBufCodecs.VAR_INT, HackPayload::targetEntityId,
-                    ByteBufCodecs.STRING_UTF8, HackPayload::hackId,
-                    ByteBufCodecs.VAR_INT, HackPayload::uploadRemainingTicks,
-                    ByteBufCodecs.VAR_INT, HackPayload::uploadTotalTicks,
-                    ByteBufCodecs.VAR_INT, HackPayload::ramCost,
-                    ByteBufCodecs.STRING_UTF8, HackPayload::note,
-                    (actionId, targetId, hackId, remaining, total, ramCost, note) ->
-                            new HackPayload(Action.byId(actionId), targetId, hackId, remaining, total,
-                                    ramCost, note));
+            StreamCodec.of(
+                    (buf, p) -> {
+                        buf.writeVarInt(p.action().ordinal());
+                        buf.writeVarInt(p.targetEntityId());
+                        buf.writeUtf(p.hackId());
+                        buf.writeVarInt(p.uploadRemainingTicks());
+                        buf.writeVarInt(p.uploadTotalTicks());
+                        buf.writeVarInt(p.ramCost());
+                        buf.writeUtf(p.note());
+                    },
+                    buf -> new HackPayload(
+                            Action.byId(buf.readVarInt()), buf.readVarInt(), buf.readUtf(),
+                            buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readUtf()));
 
     /** 防御：两个字符串字段允许外部传 null，线上格式统一成空串。 */
     public HackPayload {
