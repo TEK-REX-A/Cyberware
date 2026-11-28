@@ -97,6 +97,9 @@ public final class AfterimageRenderer {
     /** 诊断用：因强度不足早退时打一次（区分「没跑到」和「跑到但没强度」） */
     private static final java.util.concurrent.atomic.AtomicBoolean SKIP_LOGGED =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** 诊断用：确认「真的在画」以及画的时候是第几人称（第一人称本来就看不出残影） */
+    private static final java.util.concurrent.atomic.AtomicBoolean CAMERA_LOGGED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
     /** 保命用：异常日志只打一次 */
     private static final java.util.concurrent.atomic.AtomicBoolean FAIL_LOGGED =
             new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -164,6 +167,13 @@ public final class AfterimageRenderer {
             return;
         }
         int step = GHOST_STEP;
+
+        if (CAMERA_LOGGED.compareAndSet(false, true)) {
+            // 只报视角、计划张数、历史份数 —— 不含坐标与玩家信息，正式环境可留
+            System.out.println("[cyberware][diag] 残影绘制: 视角="
+                    + Minecraft.getInstance().options.getCameraType()
+                    + " 计划张数=" + wanted + " 历史份数=" + AfterimageHistory.size());
+        }
 
         LivingEntityRenderer renderer = (LivingEntityRenderer) event.getRenderer();
         PoseStack poseStack = event.getPoseStack();
