@@ -3,11 +3,10 @@ package com.dsh.cyberware.client;
 import com.dsh.cyberware.network.HackPayload;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * <b>R 键 · 破解轮盘</b>（t29，契约 §1.3）：只在「有锁定目标」时打开。
@@ -81,7 +80,7 @@ public class HackRadialScreen extends Screen {
      * 异常只记一次日志（不刷屏）。逻辑体在 {@link #renderRadial}，一字未改。
      */
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         try {
             renderRadial(g, mouseX, mouseY, partialTick);
         } catch (Throwable t) {
@@ -92,9 +91,9 @@ public class HackRadialScreen extends Screen {
         }
     }
 
-    /** {@link #extractRenderState} 的逻辑体 —— 与 t29 一致，只是外包了一层保命壳。 */
-    private void renderRadial(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+    /** {@link #render(GuiGraphics, int, int, float)} 的逻辑体 —— 与 t29 一致，只是外包了一层保命壳。 */
+    private void renderRadial(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.render(g, mouseX, mouseY, partialTick);
         updateSelection(mouseX, mouseY);
         int n = this.entries.size();
         if (n == 0) {
@@ -120,10 +119,10 @@ public class HackRadialScreen extends Screen {
                 g.fill(x - PLATE, y - 14, x - PLATE + 1, y + 14, COL_EDGE_SEL);
                 g.fill(x + PLATE - 1, y - 14, x + PLATE, y + 14, COL_EDGE_SEL);
             }
-            g.centeredText(this.font, Component.literal(entry.name()), x, y - 9,
+            g.drawCenteredString(this.font, Component.literal(entry.name()), x, y - 9,
                     ok ? (sel ? COL_TEXT_SEL : COL_TEXT) : COL_TEXT_OFF);
             String cost = entry.ramCost() + " RAM";
-            g.centeredText(this.font, Component.literal(cost), x, y + 2,
+            g.drawCenteredString(this.font, Component.literal(cost), x, y + 2,
                     ok ? COL_RAM_OK : COL_RAM_BAD);
         }
 
@@ -134,7 +133,7 @@ public class HackRadialScreen extends Screen {
         if (selected >= 0) {
             HackClientState.HackEntry entry = this.entries.get(selected);
             boolean ok = HackClientState.affordable(entry);
-            g.centeredText(this.font, Component.literal(entry.name()), cxi, cyi - 11, COL_TEXT_SEL);
+            g.drawCenteredString(this.font, Component.literal(entry.name()), cxi, cyi - 11, COL_TEXT_SEL);
             // 提示语（t36）：分「RAM 够 / 超频中（以生命代偿）/ RAM 不足」三种，
             // 但**三种都允许发** —— 能不能成事由服务端裁决（契约 STEP4 §1.2）。
             String hint;
@@ -149,10 +148,10 @@ public class HackRadialScreen extends Screen {
                         + " —— 仍可发，由服务端裁决";
                 hintColor = COL_RAM_BAD;
             }
-            g.centeredText(this.font, Component.literal(hint), cxi, cyi + 1, hintColor);
+            g.drawCenteredString(this.font, Component.literal(hint), cxi, cyi + 1, hintColor);
         } else {
-            g.centeredText(this.font, Component.literal("指到破解上选择"), cxi, cyi - 11, COL_HINT);
-            g.centeredText(this.font, Component.literal("松开取消"), cxi, cyi + 1, COL_HINT);
+            g.drawCenteredString(this.font, Component.literal("指到破解上选择"), cxi, cyi - 11, COL_HINT);
+            g.drawCenteredString(this.font, Component.literal("松开取消"), cxi, cyi + 1, COL_HINT);
         }
     }
 
@@ -195,17 +194,17 @@ public class HackRadialScreen extends Screen {
     // ═══════════════════ 输入（与义体轮盘同一套收尾规则） ═══════════════════
 
     @Override
-    public boolean keyPressed(KeyEvent event) {
-        if (isRadialKey(event.key())) {
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (isRadialKey(keyCode)) {
             return true;                        // 吃掉按下，免得残留 click 一关就重开
         }
-        return super.keyPressed(event);
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
-    public boolean keyReleased(KeyEvent event) {
-        if (!isRadialKey(event.key())) {
-            return super.keyReleased(event);
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (!isRadialKey(keyCode)) {
+            return super.keyReleased(keyCode, scanCode, modifiers);
         }
         commit();
         return true;
@@ -245,7 +244,7 @@ public class HackRadialScreen extends Screen {
         net.minecraft.client.KeyMapping.set(CyberwareKeys.SCAN.getKey(), false);
         this.minecraft.setScreen(null);
         if (hackId != null && targetEntityId > 0) {
-            ClientPacketDistributor.sendToServer(HackPayload.cast(targetEntityId, hackId));
+            PacketDistributor.sendToServer(HackPayload.cast(targetEntityId, hackId));
         }
     }
 

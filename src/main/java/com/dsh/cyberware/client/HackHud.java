@@ -4,7 +4,7 @@ import com.dsh.cyberware.Cyberware;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
@@ -55,7 +55,7 @@ public final class HackHud {
 
     public static void onRenderGui(RenderGuiEvent.Post event) {
         try {
-            GuiGraphicsExtractor g = event.getGuiGraphics();
+            GuiGraphics g = event.getGuiGraphics();
             if (g == null) {
                 return;
             }
@@ -71,7 +71,7 @@ public final class HackHud {
 
     // ═══════════════════ 折角锁定框 ═══════════════════
 
-    private static void drawLockFrame(GuiGraphicsExtractor g) {
+    private static void drawLockFrame(GuiGraphics g) {
         LivingEntity target = HackClientState.lockedEntity();
         if (target == null) {
             // 没有目标/目标失效 → 立刻不做任何事（无残留、零分配）
@@ -116,7 +116,7 @@ public final class HackHud {
         // —— 名称（框上方） ——
         String name = target.getType().getDescription().getString();
         int nameW = font.width(name);
-        g.text(font, Component.literal(name), cx - nameW / 2, y0 - 11, COL_NAME, false);
+        g.drawString(font, Component.literal(name), cx - nameW / 2, y0 - 11, COL_NAME, false);
 
         // —— 可用破解图标：5 个小方块（本模组暂无破解图标素材，用几何图形占位） ——
         var hacks = HackClientState.hacks();
@@ -132,7 +132,7 @@ public final class HackHud {
         }
     }
 
-    private static void drawCorner(GuiGraphicsExtractor g, int x, int y, double len, int dx, int dy) {
+    private static void drawCorner(GuiGraphics g, int x, int y, double len, int dx, int dy) {
         // 折角的横边与竖边：各画一条 LINE 像素粗的细线
         int ex = x + (int) Math.round(len * dx);
         int ey = y + (int) Math.round(len * dy);
@@ -142,7 +142,7 @@ public final class HackHud {
 
     // ═══════════════════ 上传进度条 ═══════════════════
 
-    private static void drawUploadBar(GuiGraphicsExtractor g) {
+    private static void drawUploadBar(GuiGraphics g) {
         long collapseAt = HackClientState.collapseAtMs();
         boolean uploading = HackClientState.uploading();
         if (!uploading && collapseAt == 0L) {
@@ -196,14 +196,14 @@ public final class HackHud {
             // 全息倒计时
             float seconds = HackClientState.uploadRemainingTicks() / 20.0F;
             String label = "UPLOADING... " + String.format(java.util.Locale.ROOT, "%.1fs", seconds);
-            g.text(font, label, cx - font.width(label) / 2, y - 12, withAlpha(COL_UP_TEXT, a), false);
+            g.drawString(font, label, cx - font.width(label) / 2, y - 12, withAlpha(COL_UP_TEXT, a), false);
             // 右侧滚动二进制乱码（只 8 个字符）
             long seed = now / 90L;
             StringBuilder sb = new StringBuilder(8);
             for (int i = 0; i < 8; i++) {
                 sb.append((((seed * 2654435761L + i * 40503L) >>> 3) & 1L) == 0L ? '0' : '1');
             }
-            g.text(font, sb.toString(), x0 + UP_BAR_W + 6, y - 3, withAlpha(0xC0FF5555, a), false);
+            g.drawString(font, sb.toString(), x0 + UP_BAR_W + 6, y - 3, withAlpha(0xC0FF5555, a), false);
         }
     }
 
@@ -213,7 +213,7 @@ public final class HackHud {
 
     // ═══════════════════ 提示（NO_KIROSHI / NO_TARGET / 冷却 …） ═══════════════════
 
-    private static void drawNote(GuiGraphicsExtractor g) {
+    private static void drawNote(GuiGraphics g) {
         String note = HackClientState.lastNote();
         long at = HackClientState.noteAtMs();
         if (note.isEmpty() || at == 0L) {
@@ -232,7 +232,7 @@ public final class HackHud {
         int x = w / 2 - tw / 2;
         int y = (int) (h * 0.60D);
         g.fill(x - 6, y - 4, x + tw + 6, y + 14, withAlpha(0x80000000, alpha));
-        g.text(font, text, x, y, withAlpha(0xFFFF5555, alpha), false);
+        g.drawString(font, text, x, y, withAlpha(0xFFFF5555, alpha), false);
     }
 
     /** 把服务端 note 翻成人话（契约 §1.1 / §1.2 里冻结的那几个字符串）。 */

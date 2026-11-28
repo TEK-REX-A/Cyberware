@@ -6,8 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 
@@ -232,35 +231,57 @@ public final class ClientTimeDilation {
         return mc.level == null ? 0L : mc.level.getGameTime();
     }
 
-    /** 这个渲染状态是不是本地玩家自己。 */
-    private static boolean isSelf(LivingEntityRenderState state, float partialTick) {
+    /** 这个实体是不是本地玩家自己。 */
+    private static boolean isSelf(LivingEntity entity, float partialTick) {
         LocalPlayer self = Minecraft.getInstance().player;
         if (self == null) {
             return false;
         }
+        if (entity == self) {
+            return true;
+        }
         Vec3 p = self.getPosition(partialTick);
-        return Math.abs(state.x - p.x) < SELF_EPSILON
-                && Math.abs(state.y - p.y) < SELF_EPSILON
-                && Math.abs(state.z - p.z) < SELF_EPSILON;
+        return Math.abs(entity.getX() - p.x) < SELF_EPSILON
+                && Math.abs(entity.getY() - p.y) < SELF_EPSILON
+                && Math.abs(entity.getZ() - p.z) < SELF_EPSILON;
     }
 
-    /** 渲染生物前：只对落在减速区域内的目标缩放动画，且不碰施法者与本地玩家。 */
-    public static void onRenderLiving(RenderLivingEvent.Pre<?, ?, ?> event) {
-        LivingEntityRenderState state = event.getRenderState();
-        float r = ratioAt(state.x, state.y, state.z);
+    /**
+     * 渲染生物前：只对落在减速区域内的目标缩放动画，且不碰施法者与本地玩家。
+     *
+     * <p><b>⚠ 到 1.21.1 为止，这个方法<b>没有</b>被注册</b>（{@code CyberwareClient} 里没有
+     * {@code addListener}），也就是说它是一段**死代码** —— 这是主人/团队明确的选择，
+     * 见 {@code CyberwareClient} 里的注释：「这里<b>不再</b>缩放生物动画。服务端已经把每 tick 的
+     * 位移按倍率缩回去了，客户端的移动本身就是慢的，动画会自然跟上；再乘一次只会变成
+     * 腿不动却在平移」。本次移植**保持它不被注册**，只把签名与读取对象改成 1.21.1 能编译的样子。
+     *
+     * <p><b>为什么不能照抄 26.x 的写法</b>：26.x 改的是 {@code LivingEntityRenderState}
+     * 里的 {@code walkAnimationPos / walkAnimationSpeed / attackTime} —— 那是**一份可以随便改的
+     * 渲染快照**。1.21.1 没有 render state，动画参数直接读实体本身
+     * （{@code entity.walkAnimation.position(partialTick)} / {@code entity.attackAnim}），
+     * 要想缩放就必须**临时改实体字段再还原**（跨 Pre/Post 两个事件），副作用比 26.x 大得多。
+     *
+     * <p>所以这里只保留安全的、公开字段那一半（挥砍 {@code attackAnim/oAttackAnim}），
+     * 走路摆动留给下面的 FIXME。
+     */
+    public static void onRenderLiving(RenderLivingEvent.Pre<?, ?> event) {
+        LivingEntity entity = event.getEntity();
+        float r = ratioAt(entity.getX(), entity.getY(), entity.getZ());
         if (r <= 0.01F) {
             return;
         }
-        if (isSelf(state, event.getPartialTick())) {
+        if (isSelf(entity, event.getPartialTick())) {
             return;
         }
         float factor = 1.0F - r;
-        // 走路动画
-        state.walkAnimationPos *= factor;
-        state.walkAnimationSpeed *= factor;
-        // 攻击挥砍动画：attackTime 定义在 ArmedEntityRenderState 上（HumanoidRenderState 继承它）
-        if (state instanceof ArmedEntityRenderState armed) {
-            armed.attackTime *= factor;
-        }
+        // FIXME-1.21.1: 走路摆动（26.x 的 walkAnimationPos/walkAnimationSpeed）在 1.21.1 只能改
+        //  entity.walkAnimation 的内部插值字段（private，需反射）并在渲染后还原；因为本方法
+        //  当前**未注册**，本轮不引入这套「改了要还原」的副作用，只留注释。
+        //  真要启用：给 CyberwareClient 注册 Pre + Post 两个监听，Pre 里乘 factor、Post 里还原，
+        //  并注意「不要再缩放」这条既有结论（服务端已经缩过位移）。
+        // 攻击挥砍动画：1.21.1 是实体上的公开字段（javap 确认 public float attackAnim/oAttackAnim），
+        // 原版 getAttackAnim() 会在渲染时插值出一份塞给 model.attackTime。
+        entity.attackAnim *= factor;
+        entity.oAttackAnim *= factor;
     }
 }

@@ -16,8 +16,9 @@ import net.minecraft.resources.ResourceLocation;
  *   <li>{@link Action#STATE}　服务端 → 客户端：当前状态快照，HUD 按它渲染与倒计时。</li>
  * </ul>
  *
- * <p>客户端 handler 必须在 `client` 侧用 {@code RegisterClientPayloadHandlersEvent} 注册
- * （服务端 handler 在 {@code CyberwareNetwork} 里）—— 见交付文档 §4。
+ * <p>两个方向的 handler 都在 {@code CyberwareNetwork} 的 {@code RegisterPayloadHandlersEvent}
+ * 里用 {@code playBidirectional} + {@code DirectionalPayloadHandler} 一次性登记（1.21.1 的
+ * {@code PayloadRegistrar} 没有「只登记类型、handler 另注册」的两参版本）。
  *
  * @param action                  见上
  * @param active                  是否在超频中

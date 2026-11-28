@@ -38,6 +38,18 @@ public final class ModSounds {
                     () -> SoundEvent.createVariableRangeEvent(
                             ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "sandevistan_activate")));
 
+    /**
+     * 斯安威斯坦<b>击杀</b>音效 —— id 是 {@code cyberware:sandevistan_kill}
+     * （资源 {@code sounds/sandevistan_kill.ogg} 与本表同名键都已存在）。
+     *
+     * <p>1.21.1 迁移补注册：{@code event/TimeDilationHandler} 一直在引用它，
+     * 但 26.1.2 那一版把它漏在注册表外（编译期 "cannot find symbol"）。
+     */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SANDEVISTAN_KILL =
+            SOUNDS.register("sandevistan_kill",
+                    () -> SoundEvent.createVariableRangeEvent(
+                            ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "sandevistan_kill")));
+
     private ModSounds() {
     }
 }

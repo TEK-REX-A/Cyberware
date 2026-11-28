@@ -1,6 +1,6 @@
 package com.dsh.cyberware.client;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 /**
@@ -37,7 +37,7 @@ public final class SandevistanOverlay {
         if (dilation <= 0.01F && berserk <= 0.01F) {
             return;
         }
-        GuiGraphicsExtractor g = event.getGuiGraphics();
+        GuiGraphics g = event.getGuiGraphics();
         int w = g.guiWidth();
         int h = g.guiHeight();
         if (w <= 0 || h <= 0) {

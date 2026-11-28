@@ -4,7 +4,8 @@ import com.dsh.cyberware.Cyberware;
 import com.dsh.cyberware.config.CyberwareConfig;
 import com.dsh.cyberware.network.ShieldPayload;
 import java.util.concurrent.atomic.AtomicBoolean;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -98,7 +99,7 @@ public final class ShieldSystem {
         if (player == null || amount <= 0.0F) {
             return amount;
         }
-        if (!CyberwareConfig.SHIELD_ENABLED) {
+        if (!CyberwareConfig.SHIELD_ENABLED.get()) {
             return amount;
         }
         if (player.isCreative() || player.isSpectator()) {
@@ -138,8 +139,9 @@ public final class ShieldSystem {
 
     // ═══════════════════ 脱战恢复（每刻） ═══════════════════
 
-    /** 服务端每刻入口（注册于 {@code CyberwareNetwork#register} 的 {@code END_SERVER_TICK}）。 */
-    public static void onServerTick(MinecraftServer server) {
+    /** 服务端每刻入口（注册于 {@link com.dsh.cyberware.Cyberware} 构造器的 {@code ServerTickEvent.Post}）。 */
+    public static void onServerTick(ServerTickEvent.Post event) {
+        MinecraftServer server = event.getServer();
         if (server == null) {
             return;
         }
@@ -171,7 +173,7 @@ public final class ShieldSystem {
             // 第一次见到该玩家（或刚装上第一件给护盾的义体）：灌满
             ShieldState.set(player, max, 0L);
             sync(player);
-            if (CyberwareConfig.SHIELD_DEBUG_MESSAGES) {
+            if (CyberwareConfig.SHIELD_DEBUG_MESSAGES.get()) {
                 note(player, "§b[护盾] 上限 " + fmt(max) + "（Σ 义体提供的护盾量）");
             }
             return;
@@ -191,7 +193,7 @@ public final class ShieldSystem {
 
         long now = gameTime(player);
         long since = state.lastHurtGameTime() <= 0L ? Long.MAX_VALUE : now - state.lastHurtGameTime();
-        if (since < CyberwareConfig.SHIELD_COMBAT_DELAY_TICKS) {
+        if (since < CyberwareConfig.SHIELD_COMBAT_DELAY_TICKS.get()) {
             return;   // 还在战斗 / 脱战倒计时里
         }
 
@@ -210,9 +212,9 @@ public final class ShieldSystem {
 
         // ---- 真机可观测性：三句话把「脱战 3 秒才开始回」讲清楚 ----
         // ① 刚好跨过脱战线的那一 tick；② 每秒报一次当前值；③ 回满的那一下
-        if (CyberwareConfig.SHIELD_DEBUG_MESSAGES) {
-            if (since == CyberwareConfig.SHIELD_COMBAT_DELAY_TICKS) {
-                note(player, "§b[护盾] 脱战 " + (CyberwareConfig.SHIELD_COMBAT_DELAY_TICKS / TICKS_PER_SECOND)
+        if (CyberwareConfig.SHIELD_DEBUG_MESSAGES.get()) {
+            if (since == CyberwareConfig.SHIELD_COMBAT_DELAY_TICKS.get()) {
+                note(player, "§b[护盾] 脱战 " + (CyberwareConfig.SHIELD_COMBAT_DELAY_TICKS.get() / TICKS_PER_SECOND)
                         + " 秒，开始恢复（" + fmt(perSecond) + "/s）");
             } else if (player.tickCount % TICKS_PER_SECOND == 0) {
                 note(player, "§b[护盾] 恢复中 " + fmt(next) + "/" + fmt(max));
@@ -255,7 +257,7 @@ public final class ShieldSystem {
         }
         try {
             ShieldState state = ShieldState.of(player);
-            ServerPlayNetworking.send(player, new ShieldPayload(
+            PacketDistributor.sendToPlayer(player, new ShieldPayload(
                     state.current(), maxShield(player), state.lastHurtGameTime()));
         } catch (Throwable t) {
             Cyberware.LOGGER.warn("[cyberware] 护盾同步失败（{}）", player.getName().getString(), t);
@@ -298,18 +300,18 @@ public final class ShieldSystem {
      */
     private static void debugMessage(ServerPlayer player, double absorbed, double now,
                                      double max, double remain) {
-        if (!CyberwareConfig.SHIELD_DEBUG_MESSAGES) {
+        if (!CyberwareConfig.SHIELD_DEBUG_MESSAGES.get()) {
             return;
         }
         String text = "§b[护盾] -" + fmt(absorbed) + "  剩余 " + fmt(now) + "/" + fmt(max)
                 + (remain > 0.0D ? "  §c穿盾 " + fmt(remain) : "  §a全挡");
-        player.sendOverlayMessage(Component.literal(text));
+        player.displayClientMessage(Component.literal(text), true);   // true = 动作栏（1.21.1 的 overlay 入口）
     }
 
     /** 动作栏一行（可观测性用；发不出去也不能影响逻辑）。 */
     private static void note(ServerPlayer player, String text) {
         try {
-            player.sendOverlayMessage(Component.literal(text));
+            player.displayClientMessage(Component.literal(text), true);
         } catch (Throwable ignored) {
             // 玩家正在断线等情况：忽略
         }

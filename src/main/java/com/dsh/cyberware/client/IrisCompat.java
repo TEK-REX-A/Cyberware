@@ -1,7 +1,7 @@
 package com.dsh.cyberware.client;
 
 import java.lang.reflect.Method;
-import net.fabricmc.loader.api.FabricLoader;
+import net.neoforged.fml.ModList;
 
 /**
  * Iris 软依赖适配层 —— <b>只回答一个问题</b>：「此刻是不是在 Iris 的阴影通道里？」
@@ -38,7 +38,7 @@ final class IrisCompat {
         Object api = null;
         Method shadow = null;
         try {
-            if (FabricLoader.getInstance().isModLoaded("iris")) {
+            if (ModList.get().isLoaded("iris")) {
                 Class<?> apiClass = Class.forName(API_CLASS);
                 // 接口上的静态方法：getInstance() -> IrisApi
                 api = apiClass.getMethod("getInstance").invoke(null);

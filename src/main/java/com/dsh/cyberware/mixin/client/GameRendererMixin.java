@@ -1,7 +1,6 @@
 package com.dsh.cyberware.mixin.client;
 
 import com.dsh.cyberware.client.post.SandevistanPostProcessor;
-import com.mojang.blaze3d.resource.CrossFrameResourcePool;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -35,7 +34,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class GameRendererMixin {
 
     @Shadow
-    private CrossFrameResourcePool resourcePool;
+    // FIXME-1.21.1: 1.21.1 没有 CrossFrameResourcePool / resourcePool 字段，已删除该 Shadow
 
     @Inject(
             method = "render",
@@ -47,6 +46,6 @@ public class GameRendererMixin {
             require = 0
     )
     private void cyberware$applyPostEffect(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
-        SandevistanPostProcessor.applyPostProcess(this.resourcePool);
+        SandevistanPostProcessor.applyPostProcess();
     }
 }

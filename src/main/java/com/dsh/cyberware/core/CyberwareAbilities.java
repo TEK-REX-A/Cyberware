@@ -39,31 +39,30 @@ public final class CyberwareAbilities {
             int seconds = (int) Math.round(variant.stat(CyberwareDefinition.Stats.DURATION, 8.0D));
             double radius = variant.stat("radius", TimeDilationManager.DEFAULT_RADIUS);
             TimeDilationManager.activate(player, def.id(), ratio, seconds * 20, radius);
-            // 26.x：displayClientMessage 已改为 sendOverlayMessage（动作栏）
-            player.sendOverlayMessage(Component.literal(
+            player.displayClientMessage(Component.literal(
                     "§b[义体] " + def.displayName() + " §7— 时间减缓 §f" + Math.round(ratio * 100)
-                            + "%§7，持续 §f" + seconds + "§7 秒"));
+                            + "%§7，持续 §f" + seconds + "§7 秒"), true);
             return true;
         }
 
         // —— 狂暴：把痛觉和疲劳一起关掉 ——
         if (def.id().startsWith("berserk_")) {
             int seconds = (int) Math.round(variant.stat(CyberwareDefinition.Stats.DURATION,
-                    com.dsh.cyberware.config.CyberwareConfig.BERSERK_DURATION_SECONDS));
-            double multiplier = com.dsh.cyberware.config.CyberwareConfig.BERSERK_DAMAGE_MULTIPLIER;
+                    com.dsh.cyberware.config.CyberwareConfig.BERSERK_DURATION_SECONDS.get()));
+            double multiplier = com.dsh.cyberware.config.CyberwareConfig.BERSERK_DAMAGE_MULTIPLIER.get();
             BerserkManager.activate(player, multiplier, Math.max(1, seconds) * 20);
             if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
                 com.dsh.cyberware.event.BerserkHandler.broadcast(serverPlayer);
             }
-            player.sendOverlayMessage(Component.literal(
+            player.displayClientMessage(Component.literal(
                     "§c[义体] " + def.displayName() + " §7— 狂暴 §f" + seconds
-                            + "§7 秒，伤害 §f×" + trim(multiplier) + "§7，期间无敌"));
+                            + "§7 秒，伤害 §f×" + trim(multiplier) + "§7，期间无敌"), true);
             return true;
         }
 
         // 其他类型（网络接入仓）在此扩展
-        player.sendOverlayMessage(Component.literal(
-                "§e[义体] " + def.displayName() + " §7暂未实现主动效果"));
+        player.displayClientMessage(Component.literal(
+                "§e[义体] " + def.displayName() + " §7暂未实现主动效果"), true);
         return false;
     }
 

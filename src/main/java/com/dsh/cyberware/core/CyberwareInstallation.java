@@ -162,10 +162,10 @@ public record CyberwareInstallation(Map<String, CyberwareData> installed) {
      * 配置值非法时回落到 {@link #MAX_TOTAL_CAPACITY}。
      */
     public static int capacityLimit() {
-        if (!CyberwareConfig.ENABLE_CAPACITY_LIMIT) {
+        if (!CyberwareConfig.ENABLE_CAPACITY_LIMIT.get()) {
             return Integer.MAX_VALUE;
         }
-        int configured = CyberwareConfig.DEFAULT_CAPACITY;
+        int configured = CyberwareConfig.DEFAULT_CAPACITY.get();
         return configured > 0 ? configured : MAX_TOTAL_CAPACITY;
     }
 

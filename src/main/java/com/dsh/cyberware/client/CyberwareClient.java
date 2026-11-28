@@ -5,21 +5,15 @@ import com.dsh.cyberware.client.post.SandevistanPostProcessor;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import com.dsh.cyberware.network.ActivatePayload;
-import com.dsh.cyberware.network.BerserkPayload;
 import com.dsh.cyberware.network.HackPayload;
-import com.dsh.cyberware.network.OverclockPayload;
-import com.dsh.cyberware.network.RamPayload;
-import com.dsh.cyberware.network.TimeDilationPayload;
 import com.dsh.cyberware.registry.ModMenus;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 /**
  * 客户端专用初始化。
@@ -34,8 +28,6 @@ public final class CyberwareClient {
 
     public static void init(IEventBus modEventBus) {
         modEventBus.addListener(CyberwareClient::onRegisterMenuScreens);
-        modEventBus.addListener(CyberwareClient::onRegisterPayloads);
-        modEventBus.addListener(CyberwareClient::onRegisterClientPayloads);
         modEventBus.addListener(CyberwareClient::onRegisterKeys);
 
         // 注意：这里**不再**缩放生物动画。
@@ -47,12 +39,17 @@ public final class CyberwareClient {
         NeoForge.EVENT_BUS.addListener(BerserkHud::onRenderGui);
         // 脑机超频（t25）：RAM 条 + 全屏特效 + 头顶全息面板 + 生物荧光轮廓
         NeoForge.EVENT_BUS.addListener(RamHud::onRenderGui);
-        // 生物荧光轮廓：改由 LivingEntityRendererMixin 在 submit 的 RETURN 驱动
-        // （Fabric 的 fabric-rendering-v1 没有资产渲染前后事件，本机实测）
+        // 生物荧光轮廓：1.21.1 直接用 NeoForge 的 RenderLivingEvent.Post（见下面的注册）。
+        // （26.x/Fabric 时代曾想靠 LivingEntityRendererMixin 在 submit 的 RETURN 驱动，
+        //  那个注入点在 1.21.1 不存在，require=0 等于空转）
+        NeoForge.EVENT_BUS.addListener(OverclockWireframe::onRenderLiving);
+        // 护盾条（右下角细横条）：Fabric 时代的 HudElement 在 1.21.1 就是 RenderGuiEvent.Post，
+        // 之前一直没接线（写了画法但从不显示），这里补上注册。
+        NeoForge.EVENT_BUS.addListener(ShieldHud::onRenderGui);
         // 快速破解（t29）：折角锁定框 + 上传进度条 + 提示条
         NeoForge.EVENT_BUS.addListener(HackHud::onRenderGui);
-        // 斯安威斯坦拖影（只对本地玩家）
-        // 斯安威斯坦拖影：改由 LivingEntityRendererMixin 在 submit 的 HEAD 驱动（同上）
+        // 斯安威斯坦拖影（只对本地玩家）：RenderLivingEvent.Pre 里按快照重画模型
+        NeoForge.EVENT_BUS.addListener(AfterimageRenderer::onRenderLiving);
         // 投射物时间减缓：客户端这一半 —— 与服务端同相位跳 tick（见类注释）
         NeoForge.EVENT_BUS.addListener(ClientProjectileDilation::onEntityTickPre);
         // 屏幕后处理：边缘径向模糊（强度随激活进度淡入淡出）
@@ -67,8 +64,14 @@ public final class CyberwareClient {
         event.register(ModMenus.CYBERWARE_STATION.get(), CyberwareStationScreen::new);
     }
 
+    /**
+     * 按键注册。
+     *
+     * <p>1.21.1 的 {@code RegisterKeyMappingsEvent} <b>只有</b> {@code register(KeyMapping)}；
+     * 26.x 那个先 {@code registerCategory(...)} 再 register 的写法在这里编译不过
+     * （分类是 {@code KeyMapping} 构造器里的字符串，见 {@link CyberwareKeys#CATEGORY}）。
+     */
     private static void onRegisterKeys(RegisterKeyMappingsEvent event) {
-        event.registerCategory(CyberwareKeys.CATEGORY);
         event.register(CyberwareKeys.ACTIVATE);
         // R 键轮盘：本任务（t13）只注册键位；触发逻辑（consumeClick → 打开轮盘）留给 t14。
         event.register(CyberwareKeys.RADIAL);
@@ -76,41 +79,6 @@ public final class CyberwareClient {
         event.register(CyberwareKeys.SCAN);
         // t36：G 键已取消（契约 STEP4 §3 的键位最终形态）—— 脑机超频改成 R 轮盘里的一项，
         // 这里不再注册任何超频键位。
-    }
-
-    /**
-     * <b>客户端包处理（t25 P0 第一件事）</b> —— 契约 §3.4 点名的交接点。
-     *
-     * <p>三个包在 {@code CyberwareNetwork} 里只有服务端 handler（{@code RamPayload} 用的是
-     * 无 handler 的 {@code playToClient}）—— 不在这里补客户端 handler，客户端收到包会报
-     * 「没有 handler」。所有处理都只是<b>更新显示状态</b>，绝不改玩法数据。
-     */
-    private static void onRegisterClientPayloads(RegisterClientPayloadHandlersEvent event) {
-        event.register(RamPayload.TYPE,
-                (payload, context) -> context.enqueueWork(() -> RamClientState.onRamPayload(payload)));
-        event.register(OverclockPayload.TYPE,
-                (payload, context) -> context.enqueueWork(() -> RamClientState.onOverclockPayload(payload)));
-        event.register(HackPayload.TYPE,
-                (payload, context) -> context.enqueueWork(() -> {
-                    // t25 的瘫痪红字 + t29 的锁定/上传进度，各处管各处的显示状态
-                    RamClientState.onHackPayload(payload);
-                    HackClientState.onHackPayload(payload);
-                }));
-    }
-
-    private static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(
-                TimeDilationPayload.TYPE,
-                TimeDilationPayload.STREAM_CODEC,
-                (payload, context) -> context.enqueueWork(() -> ClientTimeDilation.applyOnClient(
-                        payload.durationTicks(), payload.ratio(),
-                        payload.x(), payload.y(), payload.z(), payload.radius(), payload.owner())));
-        event.registrar("1").playToClient(
-                BerserkPayload.TYPE,
-                BerserkPayload.STREAM_CODEC,
-                (payload, context) -> context.enqueueWork(() -> BerserkClientState.onPayload(
-                        payload.remainingTicks(), payload.totalTicks(),
-                        payload.damageMultiplier(), payload.active())));
     }
 
     /**
@@ -176,7 +144,7 @@ public final class CyberwareClient {
             } else if (!down && scanHeld) {
                 scanHeld = false;
                 if (!scanWheelOpened) {
-                    ClientPacketDistributor.sendToServer(HackPayload.scan());
+                    PacketDistributor.sendToServer(HackPayload.scan());
                 }
             }
         } catch (Throwable t) {
@@ -190,7 +158,7 @@ public final class CyberwareClient {
     private static void onClientTick(ClientTickEvent.Post event) {
         while (CyberwareKeys.ACTIVATE.consumeClick()) {
             // V 键 = 手持激活：defId 用 HELD（空串），服务端行为与以前完全一致
-            ClientPacketDistributor.sendToServer(new ActivatePayload(ActivatePayload.HELD));
+            PacketDistributor.sendToServer(new ActivatePayload(ActivatePayload.HELD));
         }
         // R 键 = 义体轮盘（t36 起还有「脑机超频」一项，契约 STEP4 §3）。
         // 注意：t36 取消了「有锁定目标 → 破解轮盘」的上下文切换 ——

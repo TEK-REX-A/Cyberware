@@ -142,7 +142,7 @@ public final class CyberwareStats {
      * 「当前值」由 {@link ShieldState} 夹住，这里如实返回（可以为 0 = 完全不恢复）。
      */
     public static double shieldRegenPerSecond(Player player) {
-        return Math.max(0.0D, CyberwareConfig.SHIELD_BASE_REGEN_PER_SECOND
+        return Math.max(0.0D, CyberwareConfig.SHIELD_BASE_REGEN_PER_SECOND.get()
                 + sum(player, CyberwareDefinition.Stats.SHIELD_REGEN));
     }
 

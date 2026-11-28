@@ -4,24 +4,11 @@ import com.dsh.cyberware.Cyberware;
 import com.dsh.cyberware.client.BerserkClientState;
 import com.dsh.cyberware.client.ClientTimeDilation;
 import com.dsh.cyberware.config.CyberwareConfig;
-import com.dsh.cyberware.mixin.client.PostChainAccessor;
-import com.dsh.cyberware.mixin.client.PostPassAccessor;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.Std140Builder;
-import com.mojang.blaze3d.systems.RenderSystem;
-import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelTargetBundle;
 import net.minecraft.client.renderer.PostChain;
-import net.minecraft.client.renderer.PostPass;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
-import net.neoforged.neoforge.client.event.FrameGraphSetupEvent;
-import org.lwjgl.system.MemoryUtil;
 
 /**
  * 斯安威斯坦 · 屏幕后处理（边缘径向模糊 + 内侧压缩 + 色散）。
@@ -30,18 +17,30 @@ import org.lwjgl.system.MemoryUtil;
  * 通过 {@code post_effect/sandevistan.json} 组成一条 PostChain：
  * 读 {@code minecraft:main} → 写 {@code swap} → 再原样拷回 {@code minecraft:main}。
  *
- * <p><b>为什么要 Mixin</b>：26.x 的 {@code PostPass} 在构造时就把 uniform 烤进了
- * {@code GpuBuffer}，JSON 里的值是死值、没有 setter。这里用 accessor 拿到那张缓冲表，
- * 在需要改变强度时换一块新 buffer 顶上去，于是强度可以随激活进度平滑变化。
+ * <h3>1.21.1 的移植要点（和 26.x 的差别很大）</h3>
+ * <ul>
+ *   <li><b>没有 {@code getShaderManager()}</b>：26.x 用 {@code Minecraft#getShaderManager()}
+ *       + 「链 id + 目标集合」拿 {@link PostChain}；1.21.1 是直接
+ *       {@code new PostChain(textureManager, resourceManager, mainRenderTarget, id)} ——
+ *       构造器吃 {@code TextureManager + ResourceProvider + RenderTarget + ResourceLocation}（javap 确认）。</li>
+ *   <li><b>没有帧图</b>：26.x 的 {@code FrameGraphSetupEvent} / {@code LevelTargetBundle} /
+ *       {@code chain.addToFrame(...)} 在 1.21.1 <b>全部不存在</b>（1.21.1 还是老的光栅直通）。
+ *       1.21.1 的用法简单直接：{@code chain.resize(w,h)} 然后 {@code chain.process(partialTick)}，
+ *       PostChain 自己拿构造器传进去的那个 target 当 {@code minecraft:main}。</li>
+ *   <li><b>没有 UBO 热改</b>：26.x 的 {@code PostPass} 把 uniform 烤进 {@code GpuBuffer}，
+ *       所以那边靠 accessor 换整块 buffer（{@code Std140Builder} + {@code GpuBuffer}）。
+ *       1.21.1 的 {@code PostChain#setUniform(String, float)} 直接按名字改单个 uniform ——
+ *       反过来要求 shader 里把 {@code CyberConfig} 这个 UBO 摊成
+ *       <b>11 个独立的 {@code uniform float}</b>（见 {@code sandevistan_edge.fsh} 的注释）。</li>
+ * </ul>
  *
- * <p>旧 buffer 不立刻释放，而是排队等几帧 —— 上一帧的帧图可能还在引用它。
+ * <p>整段 try/catch：链没加载、shader 编译失败、驱动不支持 —— 任何一种都只意味着
+ * <b>没有这个特效</b>，不该把游戏一起带走（一旦出错永久停用，避免每帧刷屏）。
  */
 public final class SandevistanPostProcessor {
 
     /** post_effect/sandevistan.json（id 不带目录前缀）。 */
     private static final ResourceLocation CHAIN_ID = ResourceLocation.fromNamespaceAndPath("cyberware", "sandevistan");
-    /** 与 fsh 里的 UBO 块名一致。 */
-    private static final String UNIFORM_BLOCK = "CyberConfig";
 
     // ---- 效果参数。TODO(主人填写): 这些是手感初值，按观感调 ----
     private static final float STRENGTH = 0.085F;
@@ -55,7 +54,7 @@ public final class SandevistanPostProcessor {
     // ---- 淡入淡出（tick） ----
     private static final float FADE_IN_TICKS = 3.5F;
     private static final float FADE_OUT_TICKS = 12.0F;
-    /** 强度变化小于这个值就不重传 uniform，省掉每帧的缓冲分配。 */
+    /** 强度变化小于这个值就不重传 uniform，省掉每帧的上传开销。 */
     private static final float UPLOAD_EPSILON = 0.02F;
 
     /** 激活时视野拉伸比例（0.28 = 视野 +28%）。速度感的主要来源。 */
@@ -86,9 +85,18 @@ public final class SandevistanPostProcessor {
     private static boolean diagnosed;
     private static boolean chainMissingLogged;
 
-    /** 等待释放的旧 uniform buffer（延后几帧，避免帧图还在引用就被回收）。 */
-    private static final List<GpuBuffer> RETIRED = new ArrayList<>();
-    private static final int RETIRE_DELAY = 3;
+    /**
+     * 自己持有的后处理链。
+     *
+     * <p>// FIXME-1.21.1: 1.21.1 的 PostChain <b>没有</b>全局注册表（26.x 的
+     * {@code ShaderManager} 才有），所以要自己在第一次渲染时 new，并在窗口尺寸变化时
+     * {@code resize}。窗口最小化时宽高可能是 0，那种情况跳过（下一帧再来）。
+     * 资源包重载（F3+T）后链里的 shader 不会自动重编 —— 这里不处理，
+     * 真机确认是否需要在 {@code ResourceManagerReloadEvent} 里 close + 置 null。
+     */
+    private static PostChain chain;
+    private static int chainWidth = -1;
+    private static int chainHeight = -1;
 
     private SandevistanPostProcessor() {
     }
@@ -104,6 +112,20 @@ public final class SandevistanPostProcessor {
             return;
         }
         event.setNewFovModifier(event.getNewFovModifier() * (1.0F + FOV_BOOST * fovIntensity));
+    }
+
+    /**
+     * FOV 修正的「纯函数」版本。
+     *
+     * <p>给 {@code mixin/client/AbstractClientPlayerMixin} 用（那里把 {@code getFieldOfViewModifier()}
+     * 的返回值过一道再返回）。与 {@link #onComputeFov} 同一条曲线，两条路都安全
+     * （重复乘不会发生：那边走 mixin，这边走 NeoForge 事件，团队只会二选一）。
+     */
+    public static float applyFovModifier(float original) {
+        if (fovIntensity <= 0.01F) {
+            return original;
+        }
+        return original * (1.0F + FOV_BOOST * fovIntensity);
     }
 
     /** 客户端每 tick 调一次：把强度朝目标值推进。 */
@@ -134,9 +156,6 @@ public final class SandevistanPostProcessor {
             pulseStartTick = minecraft.level == null ? 0L : minecraft.level.getGameTime();
         }
         wasActive = active;
-        if (intensity <= 0.0F) {
-            pumpRetired(true);
-        }
     }
 
     /**
@@ -151,7 +170,7 @@ public final class SandevistanPostProcessor {
      *   <li>{@code disabled}　—— 一次出错永久停用（清了会反复尝试已经坏掉的链）</li>
      *   <li>{@code diagnosed} / {@code chainMissingLogged}　—— 一次性日志去重标志（清了会刷屏）</li>
      * </ul>
-     * {@code RETIRED}（等几帧释放的 GPU buffer）也不动：它跟世界无关，清了反而可能提前回收。
+     * 也不 close {@link #chain}：它跟世界无关，重进世界继续用同一条（尺寸变化由 resize 兜）。
      */
     public static void resetWorldState() {
         intensity = 0.0F;
@@ -163,20 +182,16 @@ public final class SandevistanPostProcessor {
     }
 
     /**
-     * 帧结束前自己把后处理链跑一遍。
+     * 世界画完、GUI 还没开始画的时候，自己把后处理链跑一遍。
      *
-     * <p><b>为什么不用 {@code FrameGraphSetupEvent}</b>：那个事件确实触发、
-     * PostChain 也确实加载了（诊断日志证实），但节点加进去之后画面毫无变化 ——
-     * 本机由 Sodium 接管世界渲染管线，我们写回 {@code minecraft:main} 的内容
-     * 被它后续的合成覆盖掉了。{@code FlipFrameEvent} 也试过，太晚（帧已提交）。
+     * <p>调用点：{@code mixin/client/GameRendererMixin}（原版 {@code doEntityOutline()} 之后）。
      *
-     * <p>现在挂在 {@code RenderGuiEvent.Pre}：世界渲染已经完成、GUI 还没开始画，
-     * 正好是「对世界画面做一次后处理」的窗口。
-     *
-     * <p>{@code PostChain.process(target, allocator)} 会**自己建帧图、自己执行**，
-     * 不依赖任何外部帧图，配 {@code GraphicsResourceAllocator.UNPOOLED} 就能独立跑完。
+     * <p><b>1.21.1 没有 {@code PostChain#process(target, allocator)}，只有
+     * {@code process(float partialTick)}</b> —— 目标就是构造时传进来的主渲染目标，
+     * 不需要外部分配器（所以这个方法也<b>不再收参数</b>；调用方的
+     * {@code this.resourcePool} 是 26.x 的字段，1.21.1 的 GameRenderer 里不存在）。
      */
-    public static void applyPostProcess(com.mojang.blaze3d.resource.GraphicsResourceAllocator allocator) {
+    public static void applyPostProcess() {
         if (disabled || !CyberwareConfig.POST_EFFECT_ENABLED.get()) {
             return;
         }
@@ -185,123 +200,76 @@ public final class SandevistanPostProcessor {
                 return;
             }
             Minecraft minecraft = Minecraft.getInstance();
-            PostChain chain = minecraft.getShaderManager().getPostChain(CHAIN_ID, LevelTargetBundle.MAIN_TARGETS);
-            if (chain == null) {
-                if (!chainMissingLogged) {
-                    chainMissingLogged = true;
-                    Cyberware.LOGGER.warn("[cyberware] PostChain 加载失败，后处理不会生效");
-                }
+            PostChain activeChain = ensureChain(minecraft);
+            if (activeChain == null) {
                 return;
             }
             if (!diagnosed) {
                 diagnosed = true;
-                Cyberware.LOGGER.info("[cyberware] 后处理已在原版执行点运行, intensity={}, allocator={}",
-                        intensity, allocator.getClass().getSimpleName());
+                Cyberware.LOGGER.info("[cyberware] 后处理已在原版执行点运行, intensity={}", intensity);
             }
-            upload(chain, intensity, minecraft.level == null ? 0L : minecraft.level.getGameTime());
-            chain.process(minecraft.getMainRenderTarget(), allocator);
+            upload(activeChain, intensity, minecraft.level == null ? 0L : minecraft.level.getGameTime());
+            activeChain.process(minecraft.getTimer().getGameTimeDeltaPartialTick(false));
         } catch (Throwable t) {
             disabled = true;
             Cyberware.LOGGER.warn("[cyberware] 后处理已停用（{}）", t.toString());
         }
     }
 
-    /**
-     * 构建渲染帧图时挂上后处理链。
-     *
-     * <p>整个流程用 try/catch 兜住：Mixin 没生效、PostChain 编译失败、驱动不支持 ——
-     * 任何一种都只意味着**没有这个特效**，不该把游戏一起带走。
-     */
-    public static void onFrameGraph(FrameGraphSetupEvent event) {
-        if (disabled || !CyberwareConfig.POST_EFFECT_ENABLED.get()) {
-            return;
+    /** 拿（必要时新建 / 改尺寸）后处理链；失败返回 {@code null} 并只记一次日志。 */
+    private static PostChain ensureChain(Minecraft minecraft) {
+        int width = minecraft.getWindow().getWidth();
+        int height = minecraft.getWindow().getHeight();
+        if (width <= 0 || height <= 0) {
+            return null;                                  // 最小化：这一帧不画
         }
-        try {
-            frameGraphInternal(event);
-        } catch (Throwable t) {
-            disabled = true;
-            Cyberware.LOGGER.warn("[cyberware] 后处理已停用（{}）", t.toString());
-        }
-    }
-
-    private static void frameGraphInternal(FrameGraphSetupEvent event) {
-        float partial = event.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-        float renderIntensity = Mth.lerp(partial, previousIntensity, intensity);
-        if (renderIntensity <= 0.001F) {
-            return;
-        }
-        if (!diagnosed) {
-            diagnosed = true;
-            Cyberware.LOGGER.info("[cyberware] 后处理诊断: 帧图事件已触发, intensity={}, tint=({},{},{})",
-                    renderIntensity, tintR, tintG, tintB);
-        }
-
-        Minecraft minecraft = Minecraft.getInstance();
-        PostChain chain = minecraft.getShaderManager().getPostChain(CHAIN_ID, LevelTargetBundle.MAIN_TARGETS);
         if (chain == null) {
-            if (!chainMissingLogged) {
-                chainMissingLogged = true;
-                Cyberware.LOGGER.warn("[cyberware] PostChain 加载失败，后处理不会生效（check assets/cyberware/post_effect/sandevistan.json）");
+            try {
+                chain = new PostChain(minecraft.getTextureManager(), minecraft.getResourceManager(),
+                        minecraft.getMainRenderTarget(), CHAIN_ID);
+                chain.resize(width, height);
+                chainWidth = width;
+                chainHeight = height;
+            } catch (Throwable t) {
+                if (!chainMissingLogged) {
+                    chainMissingLogged = true;
+                    Cyberware.LOGGER.warn("[cyberware] PostChain 加载失败，后处理不会生效"
+                            + "（check assets/cyberware/post_effect/sandevistan.json）", t);
+                }
+                return null;
             }
-            return;
+        } else if (width != chainWidth || height != chainHeight) {
+            chain.resize(width, height);
+            chainWidth = width;
+            chainHeight = height;
         }
-
-        upload(chain, renderIntensity, minecraft.level == null ? 0L : minecraft.level.getGameTime());
-
-        int width = minecraft.getMainRenderTarget().width;
-        int height = minecraft.getMainRenderTarget().height;
-        chain.addToFrame(event.getFrameGrapBuilder(), width, height, event.getTargetBundle());
+        return chain;
     }
 
     /**
-     * 把一组新的 uniform 值换进第一个 pass。
+     * 把当前强度与色调推进 shader。
      *
-     * <p>顺序必须与 {@code sandevistan_edge.fsh} 里 {@code CyberConfig} 的声明顺序一致。
+     * <p>1.21.1 是「按名字改单个 float uniform」（{@code PostChain#setUniform(String, float)}），
+     * 所以名字必须与 {@code sandevistan_edge.fsh} 里的 {@code uniform float} 一字不差。
+     * 顺序无所谓，但这里保持与 26.x 的 UBO 布局一致，便于对照。
      */
     private static void upload(PostChain chain, float value, long gameTime) {
-        List<PostPass> passes = ((PostChainAccessor) chain).getPasses();
-        if (passes.isEmpty()) {
-            return;
-        }
-        Map<String, GpuBuffer> uniforms = ((PostPassAccessor) passes.get(0)).getCustomUniforms();
-        GpuBuffer old = uniforms.get(UNIFORM_BLOCK);
-        if (old == null) {
-            return;
-        }
         if (Math.abs(value - lastUploaded) < UPLOAD_EPSILON && lastUploaded >= 0.0F) {
             return;
         }
         lastUploaded = value;
 
         float pulse = (gameTime % 40L) / 40.0F;
-        ByteBuffer data = MemoryUtil.memAlloc(64);
-        try {
-            Std140Builder builder = Std140Builder.intoBuffer(data);
-            builder.putFloat(value)
-                    .putFloat(STRENGTH)
-                    .putFloat(BLUR_START)
-                    .putFloat(BLUR_FULL)
-                    .putFloat(WARP_AMOUNT)
-                    .putFloat(CHROMATIC)
-                    .putFloat(SAMPLES)
-                    .putFloat(pulse)
-                    .putFloat(tintR)
-                    .putFloat(tintG)
-                    .putFloat(tintB);
-            uniforms.put(UNIFORM_BLOCK,
-                    RenderSystem.getDevice().createBuffer(() -> "cyberware cyberconfig", GpuBuffer.USAGE_UNIFORM, builder.get()));
-        } finally {
-            MemoryUtil.memFree(data);
-        }
-        RETIRED.add(old);
-        pumpRetired(false);
-    }
-
-    /** 释放排队中的旧 buffer。{@code flushAll} 表示效果已结束，可以一次清空。 */
-    private static void pumpRetired(boolean flushAll) {
-        while (!RETIRED.isEmpty() && (flushAll || RETIRED.size() > RETIRE_DELAY)) {
-            GpuBuffer buffer = RETIRED.remove(0);
-            buffer.close();
-        }
+        chain.setUniform("Intensity", value);
+        chain.setUniform("Strength", STRENGTH);
+        chain.setUniform("BlurStart", BLUR_START);
+        chain.setUniform("BlurFull", BLUR_FULL);
+        chain.setUniform("WarpAmount", WARP_AMOUNT);
+        chain.setUniform("Chromatic", CHROMATIC);
+        chain.setUniform("Samples", SAMPLES);
+        chain.setUniform("Pulse", pulse);
+        chain.setUniform("TintR", tintR);
+        chain.setUniform("TintG", tintG);
+        chain.setUniform("TintB", tintB);
     }
 }

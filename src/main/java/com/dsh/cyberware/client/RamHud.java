@@ -5,7 +5,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.Holder;
@@ -87,7 +87,7 @@ public final class RamHud {
         }
     }
 
-    private static void render(GuiGraphicsExtractor g) {
+    private static void render(GuiGraphics g) {
         if (g == null || !RamClientState.fresh()) {
             return;                       // 没同步到快照就什么都不画
         }
@@ -101,7 +101,7 @@ public final class RamHud {
 
     // ═══════════════════ ① RAM 极细条 + 全息数字 ═══════════════════
 
-    private static void drawRamBar(GuiGraphicsExtractor g) {
+    private static void drawRamBar(GuiGraphics g) {
         Font font = Minecraft.getInstance().font;
         int x = BAR_X;
         int y = g.guiHeight() - BAR_BOTTOM_GAP;
@@ -149,13 +149,13 @@ public final class RamHud {
             int a = 0xB0 + Math.round(0x40 * pulse);
             numberColor = (a << 24) | (numberColor & 0x00FFFFFF);
         }
-        g.text(font, number, x + w + 5, y - 4, numberColor, false);
+        g.drawString(font, number, x + w + 5, y - 4, numberColor, false);
 
         // 冷却中：条子上叠一层暗罩 + 剩余秒数（避免和超频进度混淆）
         int cd = RamClientState.cooldownRemainingTicks();
         if (cd > 0 && !RamClientState.overclockActive()) {
             g.fill(x, y - 1, x + w, y + h + 1, 0x66FFAA00);
-            g.text(font, "CD " + ((cd + 19) / 20) + "s", x + w + 5, y + 6, 0xA0FFAA00, false);
+            g.drawString(font, "CD " + ((cd + 19) / 20) + "s", x + w + 5, y + 6, 0xA0FFAA00, false);
         }
     }
 
@@ -169,7 +169,7 @@ public final class RamHud {
 
     // ═══════════════════ ② 全屏：扫描线 / 二进制流 / 撕裂 / 濒死 / 瘫痪 ═══════════════════
 
-    private static void drawFullScreen(GuiGraphicsExtractor g) {
+    private static void drawFullScreen(GuiGraphics g) {
         int w = g.guiWidth();
         int h = g.guiHeight();
         if (w <= 0 || h <= 0) {
@@ -218,7 +218,7 @@ public final class RamHud {
     }
 
     /** 边缘红光/绿光：四条边各画几层渐窄的色带。 */
-    private static void drawEdgeGlow(GuiGraphicsExtractor g, int w, int h, int alpha, int rgb) {
+    private static void drawEdgeGlow(GuiGraphics g, int w, int h, int alpha, int rgb) {
         int a1 = Math.min(0xFF, alpha);
         int a2 = a1 / 3;
         int c1 = (a1 << 24) | rgb;
@@ -234,7 +234,7 @@ public final class RamHud {
     }
 
     /** 1 帧青红 RGB 错位：把画面上下两条横带各偏移一点，用青/红叠出来。 */
-    private static void drawRgbSplit(GuiGraphicsExtractor g, int w, int h, int offset) {
+    private static void drawRgbSplit(GuiGraphics g, int w, int h, int offset) {
         int bands = 3;
         for (int i = 0; i < bands; i++) {
             int y0 = (h / bands) * i + 4;
@@ -243,7 +243,7 @@ public final class RamHud {
         }
     }
 
-    private static void drawScanlines(GuiGraphicsExtractor g, int w, int h, long now, boolean finishing) {
+    private static void drawScanlines(GuiGraphics g, int w, int h, long now, boolean finishing) {
         // 结束前 3 秒：扫描线加速（周期变短 -> 相位变快）
         long period = finishing ? 260L : 1100L;
         float phase = (float) (now % period) / period;
@@ -263,7 +263,7 @@ public final class RamHud {
     }
 
     /** 屏幕边缘的二进制流：左右两列 0/1，向下滚动；结束前 3 秒加速。 */
-    private static void drawBinaryEdges(GuiGraphicsExtractor g, int w, int h, long now, boolean finishing) {
+    private static void drawBinaryEdges(GuiGraphics g, int w, int h, long now, boolean finishing) {
         Font font = Minecraft.getInstance().font;
         int rowH = 9;
         int rows = h / rowH;
@@ -279,14 +279,14 @@ public final class RamHud {
                 char bit = (((idx * 2654435761L + c * 40503L) >>> 3) & 1L) == 0L ? '0' : '1';
                 String s = String.valueOf(bit);
                 int y = r * rowH;
-                g.text(font, s, xL, y, color, false);
-                g.text(font, s, xR, y, color, false);
+                g.drawString(font, s, xL, y, color, false);
+                g.drawString(font, s, xR, y, color, false);
             }
         }
     }
 
     /** 结束前 3 秒的 RGB 三色错位撕裂伪影。 */
-    private static void drawTearing(GuiGraphicsExtractor g, int w, int h, long now) {
+    private static void drawTearing(GuiGraphics g, int w, int h, long now) {
         int slices = 5;
         for (int i = 0; i < slices; i++) {
             long seed = now / 90L + i * 7919L;
@@ -303,7 +303,7 @@ public final class RamHud {
         drawEdgeGlow(g, w, h, a, NEON_MAGENTA & 0x00FFFFFF);
     }
 
-    private static void drawParalysis(GuiGraphicsExtractor g, int w, int h, long now) {
+    private static void drawParalysis(GuiGraphics g, int w, int h, long now) {
         Font font = Minecraft.getInstance().font;
         float flash = 0.5F + 0.5F * (float) Math.sin(now / 180.0D);
         int a = Math.round(0x80 + 0x7F * flash);
@@ -313,13 +313,13 @@ public final class RamHud {
         int x = (w - tw) / 2;
         int y = h / 2 - 6;
         g.fill(x - 10, y - 6, x + tw + 10, y + 14, 0x66000000);
-        g.text(font, text, x, y, color, false);
+        g.drawString(font, text, x, y, color, false);
         drawEdgeGlow(g, w, h, Math.round(0x50 * flash), 0xFF2B2B);
     }
 
     // ═══════════════════ ③ 头顶全息数据面板（世界→屏幕投影） ═══════════════════
 
-    static void drawHolo(GuiGraphicsExtractor g) {
+    static void drawHolo(GuiGraphics g) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return;
@@ -359,7 +359,7 @@ public final class RamHud {
         }
     }
 
-    private static void drawPanel(GuiGraphicsExtractor g, Font font, int sx, int sy, LivingEntity living) {
+    private static void drawPanel(GuiGraphics g, Font font, int sx, int sy, LivingEntity living) {
         String name = living.getType().getDescription().getString();
         float hp = Math.max(0.0F, living.getHealth());
         float maxHp = Math.max(1.0F, living.getMaxHealth());
@@ -376,8 +376,8 @@ public final class RamHud {
         g.fill(x, y + boxH - 1, x + boxW, y + boxH, 0xCC39FF6A);
         g.fill(x, y, x + 1, y + boxH, 0xCC39FF6A);
         g.fill(x + boxW - 1, y, x + boxW, y + boxH, 0xCC39FF6A);
-        g.text(font, name, x + 6, y + 4, 0xD0B8FFD0, false);
-        g.text(font, hpText, x + 6, y + 14, 0xC0FFD0D0, false);
+        g.drawString(font, name, x + 6, y + 4, 0xD0B8FFD0, false);
+        g.drawString(font, hpText, x + 6, y + 14, 0xC0FFD0D0, false);
         // 血条
         int barW = boxW - 12;
         int barY = y + boxH - 4;
@@ -468,7 +468,7 @@ public final class RamHud {
     }
 
     /** 超频激活时才画的头顶面板（由 {@link #drawFullScreen} 之后统一调用）。 */
-    public static void renderHoloIfActive(GuiGraphicsExtractor g) {
+    public static void renderHoloIfActive(GuiGraphics g) {
         if (RamClientState.overclockActive()) {
             drawHolo(g);
         }

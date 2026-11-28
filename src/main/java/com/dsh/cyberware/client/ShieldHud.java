@@ -5,12 +5,12 @@ import com.dsh.cyberware.core.CyberwareStats;
 import com.dsh.cyberware.core.ShieldState;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 /**
  * 护盾 HUD —— 屏幕<b>右下角</b>一条青蓝色的细横条（主人点名要的那条）。
@@ -71,13 +71,19 @@ public final class ShieldHud {
     }
 
     /**
-     * Fabric HUD 入口 —— {@code HudElement#extractRenderState(GuiGraphicsExtractor, DeltaTracker)}。
+     * HUD 入口 —— 1.21.1 走 NeoForge 的 {@code RenderGuiEvent.Post}。
+     *
+     * <p>26.x 的等价物是 {@code Screen#extractRenderState(GuiGraphics, DeltaTracker)}，
+     * Fabric 时代是 {@code HudElement#extractRenderState(GuiGraphics, DeltaTracker)}；
+     * 1.21.1 上其它 HUD（{@code RamHud} 等）都是同一个形状：拿 {@code event.getGuiGraphics()}
+     * 交给一个纯 {@code render(GuiGraphics)}，这里照办。
      *
      * <p>注册由 {@code CyberwareClient#initClient()} 负责：
-     * {@code HudElementRegistry.addLast(ResourceLocation, ShieldHud::extractRenderState)}。
+     * {@code NeoForge.EVENT_BUS.addListener(ShieldHud::onRenderGui)}。
      */
-    public static void extractRenderState(GuiGraphicsExtractor g, DeltaTracker deltaTracker) {
+    public static void onRenderGui(RenderGuiEvent.Post event) {
         try {
+            GuiGraphics g = event.getGuiGraphics();
             if (g == null) {
                 return;
             }
@@ -100,7 +106,7 @@ public final class ShieldHud {
         }
     }
 
-    private static void draw(GuiGraphicsExtractor g, Font font,
+    private static void draw(GuiGraphics g, Font font,
                              double current, double max, float progress) {
         int right = g.guiWidth() - RIGHT_GAP;
         int left = right - BAR_W;
@@ -145,6 +151,6 @@ public final class ShieldHud {
 
         // 数字：条子上方，右对齐贴着条子的右端
         Component label = Component.literal(String.format(Locale.ROOT, "SHIELD %.0f / %.0f", current, max));
-        g.text(font, label, right - font.width(label), top - LABEL_GAP - 8, textColor);
+        g.drawString(font, label, right - font.width(label), top - LABEL_GAP - 8, textColor);
     }
 }

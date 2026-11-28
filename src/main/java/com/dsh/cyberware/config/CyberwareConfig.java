@@ -46,6 +46,12 @@ public final class CyberwareConfig {
     public static final ModConfigSpec.IntValue BERSERK_KILL_EXTEND_LIMIT;
     public static final ModConfigSpec.DoubleValue BERSERK_KILL_HEAL_HEARTS;
 
+    // ---- 护盾（1.21.1 迁移补回：0.4.0 的 config 里没有这一节，core/ShieldSystem 会编译不过）----
+    public static final ModConfigSpec.BooleanValue SHIELD_ENABLED;
+    public static final ModConfigSpec.DoubleValue SHIELD_BASE_REGEN_PER_SECOND;
+    public static final ModConfigSpec.IntValue SHIELD_COMBAT_DELAY_TICKS;
+    public static final ModConfigSpec.BooleanValue SHIELD_DEBUG_MESSAGES;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
@@ -134,6 +140,21 @@ public final class CyberwareConfig {
         BERSERK_KILL_HEAL_HEARTS = builder
                 .comment("每击杀一个敌人恢复的心数（1 颗心 = 2 点生命）")
                 .defineInRange("killHealHearts", 2.0D, 0.0D, 20.0D);
+        builder.pop();
+
+        builder.comment("护盾（伤害先扣护盾、溢出扣血；脱战才恢复）").push("shield");
+        SHIELD_ENABLED = builder
+                .comment("是否启用护盾拦截（关掉后护盾条仍在，但不再吸收伤害）")
+                .define("enabled", true);
+        SHIELD_BASE_REGEN_PER_SECOND = builder
+                .comment("护盾基础恢复速度（点/秒）。实际速度 = 这个值 + Σ 已安装义体的 shield_regen")
+                .defineInRange("baseRegenPerSecond", 3.0D, 0.0D, 100.0D);
+        SHIELD_COMBAT_DELAY_TICKS = builder
+                .comment("脱战多少刻后才开始恢复（20 tick = 1 秒；默认 60 = 3 秒）")
+                .defineInRange("combatDelayTicks", 60, 0, 20 * 60);
+        SHIELD_DEBUG_MESSAGES = builder
+                .comment("把护盾数值打到动作栏（真机验证用，HUD 做好后关掉）")
+                .define("debugMessages", true);
         builder.pop();
 
         SPEC = builder.build();

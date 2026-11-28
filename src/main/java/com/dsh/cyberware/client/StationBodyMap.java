@@ -3,7 +3,7 @@ package com.dsh.cyberware.client;
 import com.dsh.cyberware.core.CyberwareSlot;
 import java.util.List;
 import java.util.Set;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 
 /**
  * 左栏「人体部位图」—— 十个固定部位 + 命中测试。
@@ -96,7 +96,7 @@ final class StationBodyMap {
      * @param hovered   鼠标悬停的部位槽位（PC 端额外高亮；触屏没有悬停，通常是 null）
      * @param installed 身上装了义体的槽位（右上角画绿点 —— 状态不只靠颜色）
      */
-    static void draw(GuiGraphicsExtractor g, int ox, int oy, CyberwareSlot selected,
+    static void draw(GuiGraphics g, int ox, int oy, CyberwareSlot selected,
                      CyberwareSlot hovered, Set<CyberwareSlot> installed) {
         // ① 剪影底：所有块铺同一色，重叠处看不出接缝
         for (Part part : PARTS) {

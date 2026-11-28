@@ -12,7 +12,6 @@ import com.mojang.brigadier.arguments.DoubleArgumentType;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.permissions.Permissions;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
@@ -32,8 +31,8 @@ public final class CyberwareCommands {
 
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("cyberware")
-                // 26.x：hasPermission(int) 已废弃，改用 PermissionSet + Permissions 常量
-                .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                // 1.21.1：CommandSourceStack#hasPermission(int)，2 = 游戏管理员（26.x 才改成 PermissionSet + Permissions 常量）
+                .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("sandevistan").executes(ctx -> {
                     net.minecraft.server.level.ServerPlayer player = ctx.getSource().getPlayer();
                     if (player == null) {

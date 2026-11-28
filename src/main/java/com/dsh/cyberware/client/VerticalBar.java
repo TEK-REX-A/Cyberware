@@ -1,6 +1,6 @@
 package com.dsh.cyberware.client;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 
 /**
  * 竖向细进度条 —— 斯安威斯坦与狂暴 HUD 共用的画法。
@@ -40,7 +40,7 @@ public final class VerticalBar {
      * @param fillLow  底部的填充色
      * @param fillHigh 顶端的填充色
      */
-    public static void draw(GuiGraphicsExtractor g, int x, int yBottom, int w, int h,
+    public static void draw(GuiGraphics g, int x, int yBottom, int w, int h,
                             float progress, int fillLow, int fillHigh) {
         float p = Math.max(0.0F, Math.min(1.0F, progress));
         int filled = Math.round(h * p);

@@ -13,10 +13,8 @@ import com.dsh.cyberware.network.CyberwareActionPayload;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Util;
@@ -24,7 +22,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * 义体操作台界面。
@@ -32,12 +30,13 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
  * <p>左侧分类树（可展开、可滚动），右侧型号详情。型号行用**自己的物品图标**，
  * 稀有度直接体现在名称颜色上；分类行用 10 个槽位的分类图标。
  *
- * <p>26.x 绘制入口是 {@link GuiGraphicsExtractor}（{@code GuiGraphics} 已移除），
- * 鼠标回调签名是 {@link MouseButtonEvent}。
+ * <p>1.21.1 绘制入口是 {@link GuiGraphics}；鼠标回调是
+ * {@code mouseClicked(double, double, int)} / {@code mouseDragged(double, double, int, double, double)}
+ * / {@code mouseReleased(double, double, int)}（26.x 的 {@code MouseButtonEvent} 记录类不存在）。
  *
  * <h3>安装 / 卸载交互（0.3.12 补上）</h3>
  * <p>详情面板底部有「安装 / 卸载」两个按钮，它们只做两件事：<b>预检 + 发请求</b>。
- * 请求走既有通道 {@link CyberwareActionPayload}（{@code ClientPacketDistributor.sendToServer}），
+ * 请求走既有通道 {@link CyberwareActionPayload}（{@code PacketDistributor.sendToServer}），
  * 服务端 {@link CyberwareStationService} 才是唯一有权改数据的一方 —— 客户端永远不自己写
  * 玩家数据，失败原因也由服务端回执兜底（本地预检用的是**服务端同一份** {@code validateInstall}）。
  */
@@ -155,9 +154,20 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     // 背景
     // ------------------------------------------------------------------
 
+    /**
+     * 面板背景。
+     *
+     * <p>1.21.1 的对应钩子是 {@code AbstractContainerScreen#renderBg(GuiGraphics, float partialTick,
+     * int mouseX, int mouseY)}（<b>注意 partialTick 在第二个位置</b>，26.x 的
+     * {@code extractBackground} 是 (g, mouseX, mouseY, partialTick)）。
+     *
+     * <p>⚠ 1.21.1 里父类的 {@code renderBg} 是 <b>abstract</b>，没有 {@code super.renderBg(...)}
+     * 可调；26.x 时代的 {@code super.extractBackground(...)} 画的是原版容器底图，而我们下面
+     * 用不透明的 {@code BG} 把整块面板铺满了 —— 底图本来就被完全盖住，所以去掉 super 调用
+     * 不改变观感。面板外的变暗/模糊由 1.21.1 的 {@code render} → {@code renderBackground} 自动做。
+     */
     @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        super.extractBackground(g, mouseX, mouseY, partialTick);
+    protected void renderBg(GuiGraphics g, float partialTick, int mouseX, int mouseY) {
         int x = this.leftPos;
         int y = this.topPos;
 
@@ -191,7 +201,7 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     }
 
     /** 给一个菜单槽画常驻底框（原版只在悬停时画高亮，这里补上静态边框）。 */
-    private static void drawSlotFrame(GuiGraphicsExtractor g, Slot slot, int x, int y) {
+    private static void drawSlotFrame(GuiGraphics g, Slot slot, int x, int y) {
         int sx = x + slot.x;
         int sy = y + slot.y;
         g.fill(sx - 1, sy - 1, sx + 17, sy + 17, CARD_DEEP);
@@ -202,21 +212,21 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     }
 
     @Override
-    protected void extractLabels(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
         // ⚠ 这里已经是「相对面板」坐标系：AbstractContainerScreen 在调用本方法前
         //   做过 pose().translate(leftPos, topPos)。再手动加一次偏移，整个界面就会
         //   右下方向错位 (leftPos, topPos) —— 之前的「错位 BUG」就是这个。
         //
-        //   ⚠⚠ 但**鼠标坐标没有跟着平移**：extractContents 传进来的 mouseX/mouseY 是屏幕绝对坐标
-        //   （26.x 源码：translate 之后直接 extractLabels(graphics, mouseX, mouseY)）。
+        //   ⚠⚠ 但**鼠标坐标没有跟着平移**：1.21.1 的 render 传进来的 mouseX/mouseY 是屏幕绝对坐标
+        //   （1.21.1 源码：translate(leftPos, topPos) 之后调 renderLabels(graphics, mouseX, mouseY)）。
         //   所以所有 hover 判定必须用 this.isHovering(...)（父类会自己减 leftPos/topPos），
         //   不能用自制的 isInside(mouseX, mouseY, 面板坐标...)。
         final int x = 0;
         final int y = 0;
 
         // 标题
-        g.text(this.font, Component.literal("植入体"), x + 8, y + 7, ACCENT);
-        g.text(this.font, Component.literal("CYBERWARE"), x + 52, y + 8, DIM);
+        g.drawString(this.font, Component.literal("植入体"), x + 8, y + 7, ACCENT);
+        g.drawString(this.font, Component.literal("CYBERWARE"), x + 52, y + 8, DIM);
         drawHeaderRight(g, x, y);
 
         this.treeRows.clear();
@@ -232,23 +242,23 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
      *
      * <p>容量读的是同步到客户端的义体表（与效果系统同一份 {@link CyberwareInstallation} API）。
      */
-    private void drawHeaderRight(GuiGraphicsExtractor g, int x, int y) {
+    private void drawHeaderRight(GuiGraphics g, int x, int y) {
         int limit = CyberwareInstallation.capacityLimit();
         String cap = "容量 " + CyberwareInstallation.usedCapacity(this.minecraft.player) + "/"
                 + (limit == Integer.MAX_VALUE ? "∞" : String.valueOf(limit));
         int capW = this.font.width(cap);
-        g.text(this.font, Component.literal(cap), x + PANEL_W - 8 - capW, y + 5, TEXT);
+        g.drawString(this.font, Component.literal(cap), x + PANEL_W - 8 - capW, y + 5, TEXT);
 
         int right = x + PANEL_W - 12 - capW;
         if (this.statusActive()) {
             String text = this.font.plainSubstrByWidth(this.status, Math.max(40, right - 112));
-            g.text(this.font, Component.literal(text), right - this.font.width(text), y + 5,
+            g.drawString(this.font, Component.literal(text), right - this.font.width(text), y + 5,
                     this.statusError ? WARN : ACCENT);
             return;
         }
         // 没有提示时维持原样：显示当前展开的分类名
         String cat = this.expandedSlot == null ? "" : this.expandedSlot.displayName();
-        g.text(this.font, Component.literal(cat), x + PANEL_W - 8 - this.font.width(cat), y + 5, TEXT);
+        g.drawString(this.font, Component.literal(cat), x + PANEL_W - 8 - this.font.width(cat), y + 5, TEXT);
     }
 
     // ------------------------------------------------------------------
@@ -256,12 +266,12 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     // ------------------------------------------------------------------
 
     /** 画详情面板底部的两个按钮（可用性由本地同步数据预判，灰掉时不可点）。 */
-    private void drawActionButtons(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void drawActionButtons(GuiGraphics g, int mouseX, int mouseY) {
         drawButton(g, BTN_INSTALL_X, "安装", installSourceSlot() >= 0, mouseX, mouseY);
         drawButton(g, BTN_UNINSTALL_X, "卸载", isSelectedInstalled(), mouseX, mouseY);
     }
 
-    private void drawButton(GuiGraphicsExtractor g, int bx, String label, boolean enabled,
+    private void drawButton(GuiGraphics g, int bx, String label, boolean enabled,
                             int mouseX, int mouseY) {
         boolean hovered = enabled && this.isHovering(bx, BTN_Y, BTN_W, BTN_H, mouseX, mouseY);
         int bg = !enabled ? CARD_DEEP : (hovered ? SEL_BG : CARD);
@@ -272,7 +282,7 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
         g.fill(bx, BTN_Y + BTN_H - 1, bx + BTN_W, BTN_Y + BTN_H, border);
         g.fill(bx, BTN_Y, bx + 1, BTN_Y + BTN_H, border);
         g.fill(bx + BTN_W - 1, BTN_Y, bx + BTN_W, BTN_Y + BTN_H, border);
-        g.text(this.font, Component.literal(label), bx + (BTN_W - this.font.width(label)) / 2,
+        g.drawString(this.font, Component.literal(label), bx + (BTN_W - this.font.width(label)) / 2,
                 BTN_Y + 3, fg);
     }
 
@@ -322,7 +332,7 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
             setStatus(problem, true);
             return;
         }
-        ClientPacketDistributor.sendToServer(
+        PacketDistributor.sendToServer(
                 CyberwareActionPayload.install(this.menu.containerId, slot));
         setStatus("已发送安装请求：" + def.displayName(), false);
     }
@@ -338,7 +348,7 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
             setStatus("身上没有装「" + def.displayName() + "」", true);
             return;
         }
-        ClientPacketDistributor.sendToServer(
+        PacketDistributor.sendToServer(
                 CyberwareActionPayload.uninstall(this.menu.containerId, def.id()));
         setStatus("已发送卸载请求：" + def.displayName(), false);
     }
@@ -366,17 +376,17 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
         return ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "textures/item/" + def.id() + ".png");
     }
 
-    private static void drawIcon(GuiGraphicsExtractor g, ResourceLocation icon, int x, int y, int size) {
-        g.blit(RenderPipelines.GUI_TEXTURED, icon, x, y, 0.0F, 0.0F, size, size, 32, 32);
+    private static void drawIcon(GuiGraphics g, ResourceLocation icon, int x, int y, int size) {
+        g.blit(icon, x, y, 0.0F, 0.0F, size, size, 32, 32);
     }
 
     /**
      * 绘制分类树。
      *
      * <p>内容先整体排版（算出总高度），再按滚动偏移取可见区间绘制 —— 超出面板的行直接跳过，
-     * 因为 {@link GuiGraphicsExtractor} 没有公开的裁剪入口。
+     * 因为 {@link GuiGraphics} 没有公开的裁剪入口。
      */
-    private void drawTree(GuiGraphicsExtractor g, int tx, int ty, int mouseX, int mouseY) {
+    private void drawTree(GuiGraphics g, int tx, int ty, int mouseX, int mouseY) {
         int viewTop = ty;
         int viewBottom = TREE_BOTTOM;
 
@@ -413,10 +423,10 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
                 }
                 drawIcon(g, slotIcon(slot), tx + 2, rowY + 1, 12);
                 int nameColor = hovered || expanded ? ACCENT : TEXT;
-                g.text(this.font, Component.literal(slot.displayName()), tx + 18, rowY + 3, nameColor);
+                g.drawString(this.font, Component.literal(slot.displayName()), tx + 18, rowY + 3, nameColor);
                 // 右侧箭头
                 String arrow = expanded ? "v" : ">";
-                g.text(this.font, Component.literal(arrow), tx + TREE_W - 10, rowY + 3, expanded ? ACCENT : DIM);
+                g.drawString(this.font, Component.literal(arrow), tx + TREE_W - 10, rowY + 3, expanded ? ACCENT : DIM);
                 // 命中区存的是**屏幕绝对坐标**，鼠标事件用的就是这个坐标系
                 this.treeRows.add(new HitRow(tx + this.leftPos, rowY + this.topPos,
                         TREE_W, ROW_H, slot, null));
@@ -444,13 +454,13 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
                     CyberwareDefinition.Variant base = def.baseVariant();
                     int color = base == null ? DIM : base.rarity().color();
                     String name = this.font.plainSubstrByWidth(def.displayName(), TREE_W - 44);
-                    g.text(this.font, Component.literal(name), tx + 28, rowY + 3,
+                    g.drawString(this.font, Component.literal(name), tx + 28, rowY + 3,
                             sel ? ACCENT : (hovered ? ACCENT : color));
                     // 稀有度简写
                     if (base != null) {
                         String tag = base.rarity().displayName();
                         tag = tag.substring(0, Math.min(1, tag.length()));
-                        g.text(this.font, Component.literal(tag), tx + TREE_W - 12, rowY + 3, color);
+                        g.drawString(this.font, Component.literal(tag), tx + TREE_W - 12, rowY + 3, color);
                     }
                     this.treeRows.add(new HitRow(tx + 8 + this.leftPos, rowY + this.topPos,
                             TREE_W - 8, ROW_H, slot, def));
@@ -470,7 +480,7 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     }
 
     /** 高亮当前分类对应的那个义体槽，让「列表 ↔ 槽位」的对应关系一眼可见。 */
-    private void drawSelectedImplantFrame(GuiGraphicsExtractor g) {
+    private void drawSelectedImplantFrame(GuiGraphics g) {
         if (this.expandedSlot == null) {
             return;
         }
@@ -502,10 +512,10 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     // 右侧详情
     // ------------------------------------------------------------------
 
-    private void drawDetail(GuiGraphicsExtractor g, int dx, int dy) {
+    private void drawDetail(GuiGraphics g, int dx, int dy) {
         CyberwareDefinition def = this.selectedDef;
         if (def == null) {
-            g.text(this.font, Component.literal("（未选择义体）"), dx, dy, DIM);
+            g.drawString(this.font, Component.literal("（未选择义体）"), dx, dy, DIM);
             return;
         }
 
@@ -516,21 +526,21 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
         // 图标 + 名称
         drawIcon(g, itemIcon(def), dx, dy, 28);
         int textX = dx + 34;
-        g.text(this.font, Component.literal(def.displayName()), textX, dy + 2, accent);
-        g.text(this.font, Component.literal(def.slot().displayName()), textX, dy + 13, DIM);
+        g.drawString(this.font, Component.literal(def.displayName()), textX, dy + 2, accent);
+        g.drawString(this.font, Component.literal(def.slot().displayName()), textX, dy + 13, DIM);
         if (base != null) {
-            g.text(this.font, Component.literal(base.rarity().displayName()), textX, dy + 24, accent);
+            g.drawString(this.font, Component.literal(base.rarity().displayName()), textX, dy + 24, accent);
         }
         if (installed) {
             // 已装标记：告诉玩家「卸载」按钮现在有意义
             String tag = "已装";
-            g.text(this.font, Component.literal(tag), dx + PANEL_W - 22 - this.font.width(tag),
+            g.drawString(this.font, Component.literal(tag), dx + PANEL_W - 22 - this.font.width(tag),
                     dy + 2, ACCENT);
         }
         dy += 34;
 
         if (base == null) {
-            g.text(this.font, Component.literal("（该型号无数值）"), dx, dy, DIM);
+            g.drawString(this.font, Component.literal("（该型号无数值）"), dx, dy, DIM);
             return;
         }
 
@@ -540,34 +550,34 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
         int contentBottom = BTN_Y - 4;
         for (var entry : base.stats().entrySet()) {
             if (dy + 9 > contentBottom) {
-                g.text(this.font, Component.literal("…"), dx, dy, DIM);
+                g.drawString(this.font, Component.literal("…"), dx, dy, DIM);
                 return;
             }
-            g.text(this.font, Component.literal(statLabel(entry.getKey())), dx, dy, DIM);
+            g.drawString(this.font, Component.literal(statLabel(entry.getKey())), dx, dy, DIM);
             String v = formatStat(entry.getKey(), entry.getValue());
-            g.text(this.font, Component.literal(v), dx + 96, dy, TEXT);
+            g.drawString(this.font, Component.literal(v), dx + 96, dy, TEXT);
             dy += 10;
         }
 
         // 全部变体（稀有度 + 容量）
         if (def.variants() != null && def.variants().size() > 1 && dy + 15 <= contentBottom) {
             dy += 4;
-            g.text(this.font, Component.literal("型号 / 稀有度"), dx, dy, ACCENT);
+            g.drawString(this.font, Component.literal("型号 / 稀有度"), dx, dy, ACCENT);
             dy += 11;
             for (CyberwareDefinition.Variant v : def.variants()) {
                 if (dy + 9 > contentBottom) {
-                    g.text(this.font, Component.literal("…"), dx, dy, DIM);
+                    g.drawString(this.font, Component.literal("…"), dx, dy, DIM);
                     return;
                 }
-                g.text(this.font, Component.literal(v.rarity().displayName()), dx, dy, v.rarity().color());
-                g.text(this.font, Component.literal("容量 " + v.capacity()), dx + 60, dy, DIM);
+                g.drawString(this.font, Component.literal(v.rarity().displayName()), dx, dy, v.rarity().color());
+                g.drawString(this.font, Component.literal("容量 " + v.capacity()), dx + 60, dy, DIM);
                 dy += 10;
             }
         }
     }
 
-    private int section(GuiGraphicsExtractor g, int dx, int dy, String label) {
-        g.text(this.font, Component.literal(label), dx, dy, TEXT);
+    private int section(GuiGraphics g, int dx, int dy, String label) {
+        g.drawString(this.font, Component.literal(label), dx, dy, TEXT);
         return dy + 13;
     }
 
@@ -576,27 +586,27 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
     // ------------------------------------------------------------------
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 0) {
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
             // ① 先判两个操作按钮：命中就发请求，并且**不再交给原版槽位处理**
             //    （否则同一次点击会既发安装请求、又去抓起操作台槽里的那件义体）
-            if (this.isHovering(BTN_INSTALL_X, BTN_Y, BTN_W, BTN_H, event.x(), event.y())) {
+            if (this.isHovering(BTN_INSTALL_X, BTN_Y, BTN_W, BTN_H, mouseX, mouseY)) {
                 requestInstall();
                 return true;
             }
-            if (this.isHovering(BTN_UNINSTALL_X, BTN_Y, BTN_W, BTN_H, event.x(), event.y())) {
+            if (this.isHovering(BTN_UNINSTALL_X, BTN_Y, BTN_W, BTN_H, mouseX, mouseY)) {
                 requestUninstall();
                 return true;
             }
             // ② 落在列表区域内 → 记下起点，接下来可能是拖动
-            if (isInside(event.x(), event.y(), this.leftPos + TREE_X, this.topPos + TREE_TOP,
+            if (isInside(mouseX, mouseY, this.leftPos + TREE_X, this.topPos + TREE_TOP,
                     TREE_W, TREE_BOTTOM - TREE_TOP)) {
                 this.draggingTree = true;
-                this.lastDragY = event.y();
+                this.lastDragY = mouseY;
             }
             // ③ 点在底部义体槽上 → 树切到该槽位对应的分类，只列出能装进去的义体
             //    （槽位本身保持原版行为：可以点起来/放下义体，用来把快捷栏的物品放进义体槽）
-            int implantIndex = implantSlotIndexAt(event.x(), event.y());
+            int implantIndex = implantSlotIndexAt(mouseX, mouseY);
             if (implantIndex >= 0) {
                 selectImplantSlot(implantIndex);
                 // 槽里正好有义体 → 顺手把详情面板切到它，玩家接着就能点「安装」
@@ -607,10 +617,10 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
                         this.selectedDef = def;
                     }
                 }
-                return super.mouseClicked(event, doubleClick);
+                return super.mouseClicked(mouseX, mouseY, button);
             }
             for (HitRow row : this.treeRows) {
-                if (!isInside(event.x(), event.y(), row.x(), row.y(), row.w(), row.h())) {
+                if (!isInside(mouseX, mouseY, row.x(), row.y(), row.w(), row.h())) {
                     continue;
                 }
                 if (row.def() != null) {
@@ -626,7 +636,7 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
                 return true;
             }
         }
-        return super.mouseClicked(event, doubleClick);
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     /**
@@ -634,20 +644,20 @@ public class CyberwareStationScreen extends AbstractContainerScreen<CyberwareSta
      * 所以列表必须支持「按住拖动」。拖动期间按纵向位移直接推 scroll。
      */
     @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (this.draggingTree) {
-            this.scroll -= (int) Math.round(event.y() - this.lastDragY);
-            this.lastDragY = event.y();
+            this.scroll -= (int) Math.round(mouseY - this.lastDragY);
+            this.lastDragY = mouseY;
             clampScroll();
             return true;
         }
-        return super.mouseDragged(event, dragX, dragY);
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
         this.draggingTree = false;
-        return super.mouseReleased(event);
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     private void clampScroll() {

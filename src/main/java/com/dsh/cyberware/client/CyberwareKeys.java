@@ -1,21 +1,27 @@
 package com.dsh.cyberware.client;
 
-import com.dsh.cyberware.Cyberware;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.resources.ResourceLocation;
 
 /**
  * 按键绑定。
  *
- * <p>26.x 的 {@link KeyMapping} 多了一个 {@link KeyMapping.Category} 参数（原来只是字符串），
- * 所以要先建自己的分类再注册。
+ * <p><b>1.21.1 与 26.x 的差别</b>：26.x 的 {@code KeyMapping} 第 4 个参数是
+ * {@code KeyMapping.Category} 对象（要先 new 一个分类再用 {@code registerCategory} 注册）；
+ * 1.21.1 的第 4 个参数是<b>普通字符串分类名</b>（javap 确认构造器为
+ * {@code KeyMapping(String, InputConstants.Type, int, String)}，且没有 {@code KeyMapping.Category} 类），
+ * 分类名本身就是 lang 键，在 {@code 选项 → 按键} 里显示。
  */
 public final class CyberwareKeys {
 
-    /** 本模组的按键分类（显示在「选项 → 按键」里） */
-    public static final KeyMapping.Category CATEGORY =
-            new KeyMapping.Category(ResourceLocation.fromNamespaceAndPath(Cyberware.MODID, "main"));
+    /**
+     * 本模组的按键分类（显示在「选项 → 按键」里）。
+     *
+     * <p>1.21.1 是字符串分类键，需要 {@code lang} 里有
+     * {@code "category.cyberware.main": "Cyberware"} 才会显示成好听的名字
+     * （缺了也不崩，游戏会直接把键名当标题）。26.x 的 {@code KeyMapping.Category} 对象在这里不存在。
+     */
+    public static final String CATEGORY = "category.cyberware.main";
 
     /** 激活持有的义体（需求书里斯安威斯坦等主动技能的触发键，默认 V） */
     public static final KeyMapping ACTIVATE = new KeyMapping(

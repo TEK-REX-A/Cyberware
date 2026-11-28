@@ -36,7 +36,7 @@ public enum HackLibrary {
                 return;
             }
             // 2077 gamestegy Short Circuit：Damage 260（2077 量纲）→ 主人裁决 A3 定为 MC 量纲 10.0F
-            target.hurtServer(level, level.damageSources().indirectMagic(caster, caster), 10.0F);
+            target.hurt(level.damageSources().indirectMagic(caster, caster), 10.0F);
             // 雷击粒子（原版粒子，不自造贴图）
             particles(target, ParticleTypes.CRIT, 20);
         }
@@ -50,7 +50,7 @@ public enum HackLibrary {
                 return;
             }
             // 0.5.1 主人拍板：−24 HP（indirectMagic 归因给施法者）+ 凋零 120 刻 等级 3（= 凋零 IV）
-            target.hurtServer(level, level.damageSources().indirectMagic(caster, caster), 24.0F);
+            target.hurt(level.damageSources().indirectMagic(caster, caster), 24.0F);
             target.addEffect(new MobEffectInstance(MobEffects.WITHER, 120, 3));
             particles(target, ParticleTypes.CRIT, 10);
         }

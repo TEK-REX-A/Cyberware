@@ -315,12 +315,12 @@ public final class CyberwareStationService {
 
     private static boolean fail(ServerPlayer player, String reason) {
         Cyberware.LOGGER.debug("[cyberware] 操作被拒绝（{}）：{}", player.getName().getString(), reason);
-        player.sendOverlayMessage(Component.literal("§c[义体] " + reason));
+        player.displayClientMessage(Component.literal("§c[义体] " + reason), true);
         return false;
     }
 
     private static boolean ok(ServerPlayer player, String message) {
-        player.sendOverlayMessage(Component.literal("§b[义体] " + message));
+        player.displayClientMessage(Component.literal("§b[义体] " + message), true);
         return true;
     }
 }

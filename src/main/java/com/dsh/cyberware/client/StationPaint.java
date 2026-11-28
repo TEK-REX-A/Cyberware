@@ -4,21 +4,20 @@ import com.dsh.cyberware.Cyberware;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
 /**
  * 义体操作台专用绘制工具 + 设计 token。
  *
- * <p>全部只用 {@link GuiGraphicsExtractor#fill} 拼出来，<b>不引入任何第三方 UI 依赖</b>
+ * <p>全部只用 {@link GuiGraphics#fill} 拼出来，<b>不引入任何第三方 UI 依赖</b>
  * （见 {@code Cyberware-UI-规范.md} 第三节与第六节验收项）。
  *
  * <p><b>字号分级说明（待核实）</b>：规范 2.2 要 4 级字号（16/12/9/7 px），但原版字体只有
  * 一档 9px 行高，缩放要靠 {@code pose().scale()} —— 本工程现有代码里<b>没有任何 pose 用法</b>
  * 可作签名参照，按「禁止编造 API」的约束这里先不写，用「颜色 + 留白」表达层级：
  * H1 = text-primary、H2 = text-secondary + 左侧 2px 竖条、body = text-primary、caption = 次级色。
- * 真要上真字号，得先核实 26.x 的 {@code GuiGraphicsExtractor} 是否暴露 pose 栈。
+ * 真要上真字号，得先核实 26.x 的 {@code GuiGraphics} 是否暴露 pose 栈。
  */
 final class StationPaint {
 
@@ -75,13 +74,13 @@ final class StationPaint {
      * <b>真圆角</b>：九宫格 blit 一张 12×12 的圆角贴图。
      *
      * <p>为什么不用「逐行内缩 fill」：那种做法放大看是一级级台阶（主人在实机上发现了）。
-     * 26.1.2 的 {@code GuiGraphicsExtractor} 没有 {@code blitNineSliced}（javap 核实：只有
+     * 26.1.2 的 {@code GuiGraphics} 没有 {@code blitNineSliced}（javap 核实：只有
      * blit / blitSprite），所以九宫格自己拼：四角 4×4 不拉伸、四边单向拉伸、中心双向拉伸。
      *
      * <p>贴图是纯白的，{@code color} 的 RGB 乘上去正好是目标色（MC 的 blit 是乘算），
      * alpha 也乘算，所以贴图的边缘渐变保留成抗锯齿。
      */
-    static void drawRound(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int color) {
+    static void drawRound(GuiGraphics g, int x, int y, int w, int h, int radius, int color) {
         if (w <= 0 || h <= 0) {
             return;
         }
@@ -119,7 +118,7 @@ final class StationPaint {
     }
 
     /** 真圆角描边（1px 环，同样九宫格）。 */
-    static void drawRoundOutline(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int color) {
+    static void drawRoundOutline(GuiGraphics g, int x, int y, int w, int h, int radius, int color) {
         if (w <= 0 || h <= 0) {
             return;
         }
@@ -160,13 +159,27 @@ final class StationPaint {
      * 贴图 12×12，u/v/w/h 都是贴图像素。
      *
      * <p><b>必须传 color</b>：贴图是纯白的，不着色就是一片白（v0.5.4 首个真机版本就这么翻车过）。
-     * 用的是 {@code blit(pipeline, id, x, y, u, v, w, h, texW, texH, color)} 这个 11 参重载
-     * —— javap 看过它的字节码：最后那个 int 一路传进 {@code innerBlit(..., int color)}。
+     *
+     * <p>1.21.1 的 {@code GuiGraphics} <b>没有</b>「带 color 的 blit 重载」（26.x 才有那个 11 参版本），
+     * 所以着色改走 {@code setColor(...)} 摆弄 shader 的 COLOR_MODULATOR，画完立刻复位成纯白；
+     * 贴图是纯白的，乘上去正好是目标色，alpha 也一起乘（圆角边缘的 alpha 渐变照样保留）。
+     *
+     * // FIXME-1.21.1: setColor 走的是 RenderSystem 的 shader 颜色状态，必须成对复位；
+     * // 这里用 try/finally 复位，但「blit 是否吃 shader 颜色」只在 1.21.1 的 position_tex
+     * // 着色器上成立（实机未验：需要主人看一眼圆角是不是目标色而不是白块）。
      */
-    private static void blitTex(GuiGraphicsExtractor g, ResourceLocation tex, int x, int y, int u, int v, int w, int h,
+    private static void blitTex(GuiGraphics g, ResourceLocation tex, int x, int y, int u, int v, int w, int h,
                                 int color) {
-        g.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, (float) u, (float) v, w, h,
-                ROUND_TEX_SIZE, ROUND_TEX_SIZE, color);
+        float a = ((color >>> 24) & 0xFF) / 255.0F;
+        float r = ((color >>> 16) & 0xFF) / 255.0F;
+        float gg = ((color >>> 8) & 0xFF) / 255.0F;
+        float b = (color & 0xFF) / 255.0F;
+        g.setColor(r, gg, b, a);
+        try {
+            g.blit(tex, x, y, (float) u, (float) v, w, h, ROUND_TEX_SIZE, ROUND_TEX_SIZE);
+        } finally {
+            g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+        }
     }
 
     /** 诊断：圆角第一笔走哪一级、参数是什么，只打一次。 */
@@ -209,7 +222,7 @@ final class StationPaint {
     }
 
     /** 兜底圆角：逐行内缩（老实现）。只在贴图不可用时使用。 */
-    private static void fallbackRound(GuiGraphicsExtractor g, int x, int y, int w, int h, int rr, int color) {
+    private static void fallbackRound(GuiGraphics g, int x, int y, int w, int h, int rr, int color) {
         if (rr <= 0) {
             g.fill(x, y, x + w, y + h, color);
             return;
@@ -231,12 +244,12 @@ final class StationPaint {
      * @deprecated 直接用 {@link #drawRound}；保留这个名字只是为了不动一堆调用点。
      */
     @Deprecated
-    static void roundRect(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
+    static void roundRect(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
         drawRound(g, x, y, w, h, r, color);
     }
 
     /** 1px 矩形描边（四条 fill）。 */
-    static void outline(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+    static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {
         if (w <= 0 || h <= 0) {
             return;
         }
@@ -247,14 +260,14 @@ final class StationPaint {
     }
 
     /** 三层发光描边（规范 4.3：alpha 0.10 / 0.25 / 0.45，向外各扩 1px）。 */
-    static void glow(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+    static void glow(GuiGraphics g, int x, int y, int w, int h, int color) {
         drawRoundOutline(g, x - 1, y - 1, w + 2, h + 2, RADIUS_PANEL + 1, withAlpha(color, 0.10F));
         drawRoundOutline(g, x, y, w, h, RADIUS_PANEL, withAlpha(color, 0.25F));
         drawRoundOutline(g, x + 1, y + 1, w - 2, h - 2, RADIUS_PANEL, withAlpha(color, 0.45F));
     }
 
     /** 立体感：顶部 1px 亮线 + 底部 1px 暗线（规范 3.1）。 */
-    static void innerShade(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+    static void innerShade(GuiGraphics g, int x, int y, int w, int h) {
         if (w <= 2 || h <= 2) {
             return;
         }
@@ -263,14 +276,14 @@ final class StationPaint {
     }
 
     /** 面板：圆角 + 半透明底 + 内阴影 + 淡发光。 */
-    static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+    static void panel(GuiGraphics g, int x, int y, int w, int h) {
         roundRect(g, x, y, w, h, RADIUS_PANEL, BG_PANEL);
         innerShade(g, x, y, w, h);
         glow(g, x, y, w, h, 0xFF7FB6C4);
     }
 
     /** 卡片：圆角 2、无边框；选中/悬停时加左侧 2px 强调竖条（规范 3.2）。 */
-    static void card(GuiGraphicsExtractor g, int x, int y, int w, int h, boolean selected, boolean hovered) {
+    static void card(GuiGraphics g, int x, int y, int w, int h, boolean selected, boolean hovered) {
         int bg = selected ? BG_HOVER : (hovered ? BG_HOVER : BG_CARD);
         roundRect(g, x, y, w, h, RADIUS_CARD, bg);
         if (selected) {
@@ -281,7 +294,7 @@ final class StationPaint {
     }
 
     /** 按钮底（规范 3.3）：禁用 = 深底 + 灰描边且不响应悬停。按下态未接线（见类注释）。 */
-    static void button(GuiGraphicsExtractor g, int x, int y, int w, int h, boolean enabled, boolean hovered) {
+    static void button(GuiGraphics g, int x, int y, int w, int h, boolean enabled, boolean hovered) {
         int bg = !enabled ? BG_DEEP : (hovered ? BG_HOVER : BG_CARD);
         roundRect(g, x, y, w, h, RADIUS_CARD, bg);
         drawRoundOutline(g, x, y, w, h, RADIUS_CARD, enabled ? withAlpha(ACCENT_CYAN, hovered ? 0.55F : 0.30F)
@@ -295,7 +308,7 @@ final class StationPaint {
      * @param used  已占用容量
      * @param limit 总上限；{@code <= 0} 或无限时按「未启用容量限制」画满色条
      */
-    static void capacityBar(GuiGraphicsExtractor g, int x, int y, int w, int h, int used, int limit) {
+    static void capacityBar(GuiGraphics g, int x, int y, int w, int h, int used, int limit) {
         roundRect(g, x, y, w, h, RADIUS_CARD, BG_DEEP);
         g.fill(x + 1, y + 1, x + w - 1, y + 2, withAlpha(LINE, 0.45F));
         float p = limit <= 0 ? 0.0F : Math.min(1.0F, Math.max(0.0F, (float) used / (float) limit));
@@ -316,19 +329,19 @@ final class StationPaint {
     }
 
     /** 标签底（规范 3.6：对应色 12% alpha，不用实心块）。 */
-    static void tag(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+    static void tag(GuiGraphics g, int x, int y, int w, int h, int color) {
         roundRect(g, x, y, w, h, RADIUS_CARD, withAlpha(color, 0.12F));
         drawRoundOutline(g, x, y, w, h, RADIUS_CARD, withAlpha(color, 0.35F));
     }
 
     /** 图标位（设计稿卡片左边那个圆角小方块）。 */
-    static void iconSlot(GuiGraphicsExtractor g, int x, int y, int size) {
+    static void iconSlot(GuiGraphics g, int x, int y, int size) {
         roundRect(g, x, y, size, size, RADIUS_CARD, BG_DEEP);
         drawRoundOutline(g, x, y, size, size, RADIUS_CARD, withAlpha(LINE, 0.7F));
     }
 
     /** 占位结构框（右栏给后续功能预留的位置：只画极淡的框，不塞内容）。 */
-    static void placeholder(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+    static void placeholder(GuiGraphics g, int x, int y, int w, int h) {
         if (w <= 2 || h <= 2) {
             return;
         }
@@ -336,7 +349,7 @@ final class StationPaint {
     }
 
     /** 2px 分组竖条（规范 3.1 标题左侧那条）。 */
-    static void groupBar(GuiGraphicsExtractor g, int x, int y, int h) {
+    static void groupBar(GuiGraphics g, int x, int y, int h) {
         g.fill(x, y, x + 2, y + h, ACCENT_CYAN);
     }
 }

@@ -1,47 +1,67 @@
 package com.dsh.cyberware.client;
 
-import com.dsh.cyberware.mixin.client.LivingEntityRendererAccessor;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.layers.CapeLayer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
-import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 
 /**
  * 斯安威斯坦 · 洋葱皮残影（A.txt 第 7 步）。
  *
- * <p><b>三个坑，都是主人实测出来的：</b>
+ * <h3>1.21.1 的移植要点（为什么不是简单改包名）</h3>
+ * 26.x 用的是新的 {@code LivingEntityRenderState} + {@code SubmitNodeCollector} 体系：
+ * 事件给出「渲染状态对象」，{@code submitModel(state, ...)} 延迟提交。1.21.1 完全相反 ——
+ * {@link RenderLivingEvent.Pre} 给的是 {@code getEntity()} / {@code getPoseStack()} /
+ * {@code getMultiBufferSource()} / {@code getPackedLight()}，渲染是**立即**发生的。
+ * 所以本类按 1.21.1 的官方顺序（javap 反编译 {@code LivingEntityRenderer#render} 逐条核对过）手写：
+ * <pre>
+ *   poseStack.pushPose()
+ *   poseStack.translate(ghost.x - cur.x, ...)
+ *   poseStack.scale(..., scale)
+ *   setupRotations(entity, poseStack, ageInTicks, bodyRot, partialTick, scale)   // 反射调 protected
+ *   poseStack.scale(-1, -1, 1)                                                   // 漏了会倒立
+ *   scale(entity, poseStack, partialTick)                                        // 反射调 protected
+ *   poseStack.translate(0, -1.501, 0)
+ *   model.setupAnim(entity, limbSwing, limbAmount, ageTicks, headYaw, headPitch) // 参数来自快照
+ *   model.renderToBuffer(poseStack, vc, packedLight, OverlayTexture.NO_OVERLAY, argb)
+ *   遍历 layers（白名单）→ layer.render(poseStack, buffer, light, entity, 六个 float)
+ *   poseStack.popPose()
+ * </pre>
  *
- * <p>1. 不能只 {@code submitModel} —— 原版还要 {@code setupRotations}、{@code scale(-1,-1,1)}
- *    （漏了会倒立）、遍历 {@code layers}（漏了会裸体）。全部照抄原版顺序。
+ * <p><b>三个坑，都是主人实测出来的（1.21.1 上照样成立）：</b>
+ * <ol>
+ *   <li>不能只 {@code renderToBuffer} —— 还要 {@code setupRotations}、{@code scale(-1,-1,1)}、
+ *       遍历 {@code layers}（漏了会裸体）。全部照抄原版的顺序。</li>
+ *   <li>{@code setupAnim} 的五个 float 必须来自**快照**（{@link AfterimageHistory.Ghost}），
+ *       否则 8 个残影会全部跟着本体甩 —— 就是主人说的「位置定格了、四肢还在甩」。</li>
+ *   <li>快照要**快**：1.21.1 没有可复制的 render state，{@link AfterimageHistory} 改成
+ *       存 10 个标量的 record（零反射、零分配），比 26.x 的 VarHandle 全字段复制更快。</li>
+ * </ol>
  *
- * <p>2. 每个残影必须有**自己**的 state —— {@code submitModel} 是延迟提交的，共用一份引用
- *    会让所有残影在真正渲染时读到同一份数据。
- *
- * <p>3. 复制 state 要**快** —— 早先的反射实现让主人帧率掉了一半，现在走 {@link AfterimageHistory}，
- *    用 VarHandle + 环形缓冲复用对象，零分配。
- *
- * <p><b>动作定格（2026-09-28 修）：</b>光存整份 state 还不够 —— 若每 tick 都往环里写一份，
- * 环的 head 就每 tick 前进一格，{@code get(index)} 每 tick 换一份快照，残影的姿势依旧每 tick 在变
- * （观感 =「残影在滞后几 tick 地播放本体的动画」，也就是主人说的「位置定格了、四肢还在甩」）。
- * 真正让它定住的是 {@link AfterimageHistory#INTERVAL}：隔 2 tick 才落一次盘，
- * 两次采样之间残影读的是同一份快照，姿势完全冻结，每 0.1 秒跳一帧。
+ * <p><b>为什么 setupRotations / scale / layers 走反射</b>：它们在 1.21.1 仍然是
+ * {@code protected}。项目里原本有 {@code LivingEntityRendererAccessor}（mixin）可以借，
+ * 但它属于 {@code mixin/} 包（不是本子任务的负责范围，而且那里的签名还是 26.x 的
+ * RenderState 版本）。为了不让本文件卡在别人的文件上，这里用一次性的
+ * {@link MethodHandle}/{@link Field} 缓存（类加载时解析一次，之后只有 invoke 开销）。
+ * 解析失败不会崩：那一步就跳过并打一条日志（实现见 {@link EntityRenderHooks}）。真要收敛，后续可把
+ * {@code LivingEntityRendererAccessor} 改成 1.21.1 签名（
+ * {@code setupRotations(LivingEntity, PoseStack, float, float, float, float)} /
+ * {@code scale(LivingEntity, PoseStack, float)} / {@code layers:List<RenderLayer<LivingEntity,?>>}）
+ * 再删掉 {@link EntityRenderHooks} 里的反射。
  *
  * <p>只对**本地玩家**生效 —— 第一人称看不到自己，第三人称（F5）最明显。
  */
@@ -65,7 +85,7 @@ public final class AfterimageRenderer {
      * step=1、INTERVAL=2 → 8 个残影分别是 2/4/…/16 tick 前（0.1~0.8 秒），挨得比 step=2 密一倍。
      */
     private static final int GHOST_STEP = 1;
-    /** 原版渲染器在模型前的下移量（照抄 LivingEntityRenderer.submit） */
+    /** 原版渲染器在模型前的下移量（照抄 LivingEntityRenderer.render） */
     private static final float MODEL_Y_OFFSET = -1.501F;
 
     /** 诊断用：只打一次 */
@@ -95,7 +115,7 @@ public final class AfterimageRenderer {
      * 0.3.11-Hotfix-6 就因为一个 {@code ClassCastException} 把主人踢出过游戏。
      * 残影只是装饰品，出任何意外都只打一条日志，绝不中断游戏。
      */
-    public static void onRenderLiving(RenderLivingEvent.Pre<?, ?, ?> event) {
+    public static void onRenderLiving(RenderLivingEvent.Pre<?, ?> event) {
         try {
             renderAfterimages(event);
         } catch (Throwable t) {
@@ -108,22 +128,23 @@ public final class AfterimageRenderer {
         }
     }
 
-    private static void renderAfterimages(RenderLivingEvent.Pre<?, ?, ?> event) {
+    private static void renderAfterimages(RenderLivingEvent.Pre<?, ?> event) {
         // 只跟斯安威斯坦 —— 狂暴是力量型，不拖影
         float intensity = ClientTimeDilation.ratioNow();
         if (intensity <= 0.05F) {
             return;
         }
 
-        LivingEntityRenderState state = event.getRenderState();
-        if (!isLocalPlayer(state, event.getPartialTick())) {
+        LivingEntity entity = event.getEntity();
+        float partialTick = event.getPartialTick();
+        if (!isLocalPlayer(entity, partialTick)) {
             return;
         }
 
         Minecraft minecraft = Minecraft.getInstance();
         int gameTime = minecraft.level == null ? 0 : (int) minecraft.level.getGameTime();
-        // 每 tick 存一份完整状态（同一 tick 内只存一次）
-        AfterimageHistory.sample(state, gameTime);
+        // 每 INTERVAL tick 存一份动画快照（同一 tick 内只存一次）
+        AfterimageHistory.sample(entity, partialTick, gameTime);
 
         int available = AfterimageHistory.size() - 2;
         if (available <= 0) {
@@ -139,20 +160,20 @@ public final class AfterimageRenderer {
         int step = GHOST_STEP;
 
         LivingEntityRenderer renderer = (LivingEntityRenderer) event.getRenderer();
-        LivingEntityRendererAccessor accessor = (LivingEntityRendererAccessor) renderer;
         PoseStack poseStack = event.getPoseStack();
-        OrderedSubmitNodeCollector collector = event.getSubmitNodeCollector();
-        SubmitNodeCollector layerCollector = collector instanceof SubmitNodeCollector specific
-                ? specific : null;
+        MultiBufferSource buffer = event.getMultiBufferSource();
+        int packedLight = event.getPackedLight();
 
-        ResourceLocation texture = renderer.getTextureLocation(state);
-        RenderType renderType = RenderTypes.entityTranslucentCullItemTarget(texture);
-        EntityModel<LivingEntityRenderState> model = renderer.getModel();
-        List<RenderLayer<LivingEntityRenderState, ?>> layers = accessor.cyberware$layers();
+        ResourceLocation texture = renderer.getTextureLocation(entity);
+        // 26.x 用的是 RenderTypes.entityTranslucentCullItemTarget（fabulous 的 item target）。
+        // 1.21.1 没有那个方法，用等价的可读目标：半透明 + 背面剔除。
+        // FIXME-1.21.1: 「fabulous 图形」下残影的混合顺序可能与 26.x 略有差别，需实机确认。
+        RenderType renderType = RenderType.entityTranslucentCull(texture);
+        EntityModel<LivingEntity> model = renderer.getModel();
 
         try {
             for (int g = 0; g < wanted; g++) {
-                LivingEntityRenderState ghost = AfterimageHistory.get(2 + g * step);
+                AfterimageHistory.Ghost ghost = AfterimageHistory.get(2 + g * step);
                 if (ghost == null) {
                     break;
                 }
@@ -160,8 +181,9 @@ public final class AfterimageRenderer {
                     int ageTicks = (2 + g * step) * AfterimageHistory.INTERVAL;
                     System.out.println("[cyberware] 残影渲染: index=" + (2 + g * step)
                             + " ageTicks=" + ageTicks
-                            + " | ghost walk=" + ghost.walkAnimationPos + " x=" + ghost.x
-                            + " | current walk=" + state.walkAnimationPos + " x=" + state.x);
+                            + " | ghost limbSwing=" + ghost.limbSwing() + " x=" + ghost.x()
+                            + " | current limbSwing=" + entity.walkAnimation.position(partialTick)
+                            + " x=" + entity.getX());
                 }
                 float t = wanted <= 1 ? 1.0F : (float) g / (wanted - 1);
                 float alpha = MAX_ALPHA * (1.0F - ALPHA_FALLOFF * t) * intensity;
@@ -169,43 +191,47 @@ public final class AfterimageRenderer {
                     continue;
                 }
                 int rgb = Mth.hsvToRgb(Mth.lerp(t, HUE_NEAR, HUE_FAR), 0.85F, 1.0F);
-                int color = ARGB.color(Math.round(alpha * 255.0F),
-                        (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+                // 1.21.1 的 renderToBuffer 吃 ARGB int（javap 确认描述符是 ...IIII)V）
+                int color = (Math.round(alpha * 255.0F) << 24) | (rgb & 0x00FFFFFF);
 
                 ghostAlpha = alpha;
 
                 poseStack.pushPose();
-                poseStack.translate(ghost.x - state.x, ghost.y - state.y, ghost.z - state.z);
+                poseStack.translate(ghost.x() - entity.getX(),
+                        ghost.y() - entity.getY(),
+                        ghost.z() - entity.getZ());
 
-                // ---- 一比一复刻原版 LivingEntityRenderer.submit 的变换 ----
-                float scale = ghost.scale;
+                // ---- 一比一复刻 LivingEntityRenderer#render 的变换 ----
+                float scale = ghost.scale();
                 poseStack.scale(scale, scale, scale);
-                accessor.cyberware$setupRotations(ghost, poseStack, ghost.bodyRot, scale);
+                EntityRenderHooks.setupRotations(renderer, entity, poseStack, ghost.ageTicks(),
+                        ghost.bodyRot(), partialTick, scale);
                 poseStack.scale(-1.0F, -1.0F, 1.0F);
-                accessor.cyberware$scale(ghost, poseStack);
+                EntityRenderHooks.scale(renderer, entity, poseStack, partialTick);
                 poseStack.translate(0.0F, MODEL_Y_OFFSET, 0.0F);
 
-                // ghost 是那一刻的**完整**状态：姿势、四肢、披风、游泳/蹲下全都定格
-                collector.submitModel(model, ghost, poseStack, renderType,
-                        ghost.lightCoords, OverlayTexture.NO_OVERLAY, color, null, 0, null);
+                // 五个 float 全来自快照 → 四肢与头部姿势定格在采样那一刻
+                model.setupAnim(entity, ghost.limbSwing(), ghost.limbAmount(),
+                        ghost.ageTicks(), ghost.headYaw(), ghost.headPitch());
+                VertexConsumer vc = buffer.getBuffer(renderType);
+                model.renderToBuffer(poseStack, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
 
+                List<RenderLayer<LivingEntity, EntityModel<LivingEntity>>> layers = EntityRenderHooks.layersOf(renderer);
                 if (g == 0 && LAYER_LOGGED.compareAndSet(false, true)) {
-                    System.out.println("[cyberware] 残影图层: collector=" + (layerCollector != null)
-                            + " count=" + layers.size() + " -> " + layers.stream()
-                                    .map(l -> l.getClass().getSimpleName()).toList()
-                            + " | 残影保留=" + layers.stream()
+                    System.out.println("[cyberware] 残影图层: count=" + (layers == null ? -1 : layers.size())
+                            + " | 残影保留=" + (layers == null ? "?" : layers.stream()
                                     .filter(AfterimageRenderer::isGhostLayer)
-                                    .map(l -> l.getClass().getSimpleName()).toList());
+                                    .map(l -> l.getClass().getSimpleName()).toList()));
                 }
-                if (layerCollector != null) {
-                    model.setupAnim(ghost);
-                    for (RenderLayer<LivingEntityRenderState, ?> layer : layers) {
+                if (layers != null) {
+                    for (RenderLayer<LivingEntity, EntityModel<LivingEntity>> layer : layers) {
                         if (!isGhostLayer(layer)) {
                             // 非白名单图层不进残影 —— 白名单与逐条理由见 GHOST-PERF.md §2
                             continue;
                         }
-                        ((RenderLayer<LivingEntityRenderState, EntityModel<LivingEntityRenderState>>) layer)
-                                .submit(poseStack, layerCollector, ghost.lightCoords, ghost, ghost.yRot, ghost.xRot);
+                        layer.render(poseStack, buffer, packedLight, entity,
+                                ghost.limbSwing(), ghost.limbAmount(), ghost.ageTicks(),
+                                ghost.ageTicks(), ghost.headYaw(), ghost.headPitch());
                     }
                 }
 
@@ -247,29 +273,21 @@ public final class AfterimageRenderer {
     }
 
     /**
-     * 判断这份渲染状态是不是本地玩家的。
+     * 判断这个实体是不是本地玩家。
      *
-     * <p><b>必须先认类型、再比坐标 —— 顺序不能反（Hotfix-7 修崩溃）。</b>
-     * 早先只比坐标（差 &lt; 0.08 格就算本地玩家），于是监守者站到主人身上时，
-     * 监守者的 {@code WardenRenderState} 也满足「离玩家很近」，被当成玩家放进了后面的流程 ——
-     * 结果是拿 {@code WardenModel} 去 {@code setupAnim} 玩家的状态，
-     * 一个 {@code ClassCastException} 当场把游戏崩掉。
-     *
-     * <p>坐标只能说明「离得近」，说明不了「他是谁」。身份得靠类型认。
+     * <p><b>坐标只能说明「离得近」，说明不了「他是谁」。</b>1.21.1 事件给的是实体本身，
+     * 所以身份可以直接用类型 + 实例判断（比 26.x 靠 {@code AvatarRenderState} 认类型还稳）：
+     * 监守者站到主人身上时，它既不是 {@link LocalPlayer} 也不是本地玩家实例，直接被挡在这里。
      */
-    private static boolean isLocalPlayer(LivingEntityRenderState state, float partialTick) {
-        // 1) 身份：只有玩家才有 AvatarRenderState —— 监守者、宠物、一切其它生物挡在这里
-        if (!(state instanceof AvatarRenderState)) {
-            return false;
-        }
-        // 2) 位置：再排除掉别的玩家
+    private static boolean isLocalPlayer(LivingEntity entity, float partialTick) {
         LocalPlayer self = Minecraft.getInstance().player;
-        if (self == null) {
+        if (self == null || entity != self) {
             return false;
         }
+        // 再复核一次位置（防止某些渲染器把本体的位置传错）
         Vec3 pos = self.getPosition(partialTick);
-        return Math.abs(state.x - pos.x) < 0.08D
-                && Math.abs(state.y - pos.y) < 0.08D
-                && Math.abs(state.z - pos.z) < 0.08D;
+        return Math.abs(entity.getX() - pos.x) < 0.08D
+                && Math.abs(entity.getY() - pos.y) < 0.08D
+                && Math.abs(entity.getZ() - pos.z) < 0.08D;
     }
 }

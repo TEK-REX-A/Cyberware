@@ -3,8 +3,7 @@ package com.dsh.cyberware.client;
 import com.dsh.cyberware.Cyberware;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
@@ -48,7 +47,7 @@ public final class SandevistanHud {
             return;
         }
 
-        GuiGraphicsExtractor g = event.getGuiGraphics();
+        GuiGraphics g = event.getGuiGraphics();
         Font font = Minecraft.getInstance().font;
         int yBottom = g.guiHeight() - BAR_BOTTOM_GAP;
 
@@ -56,10 +55,10 @@ public final class SandevistanHud {
 
         // 标签：图标 + 百分比 + 剩余秒数
         int textY = yBottom - BAR_H - LABEL_GAP;
-        g.blit(RenderPipelines.GUI_TEXTURED, ICON, BAR_X - 1, textY - 1,
+        g.blit(ICON, BAR_X - 1, textY - 1,
                 0.0F, 0.0F, ICON_SIZE, ICON_SIZE, 32, 32);
         String label = "Sandevistan  " + Math.round(progress * 100) + "%  "
                 + String.format(java.util.Locale.ROOT, "%.1fs", ClientTimeDilation.remainingSeconds());
-        g.text(font, Component.literal(label), BAR_X + ICON_SIZE + 2, textY + 1, DIM);
+        g.drawString(font, Component.literal(label), BAR_X + ICON_SIZE + 2, textY + 1, DIM);
     }
 }

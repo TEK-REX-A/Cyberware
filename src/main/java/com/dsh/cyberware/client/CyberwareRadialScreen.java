@@ -12,14 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * <b>R 键义体轮盘</b> —— 按住 R 弹出环形菜单，鼠标指向选择，松开施放。
@@ -36,10 +34,10 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
  *       选 {@code setScreen} 而不是 {@code pushGuiLayer}：前者会
  *       {@code mouseHandler.releaseMouse()}，鼠标才会被放出来给玩家指向（{@code pushGuiLayer}
  *       不会，光标仍被锁住）。</li>
- *   <li><b>关闭 + 施放</b>：见 {@link #commit()}。松手路径是 {@link #keyReleased(KeyEvent)}。</li>
- *   <li>绘制入口是 {@link #extractRenderState(GuiGraphicsExtractor, int, int, float)}
- *       —— 26.1 里 {@code Screen.render(...)}/{@code GuiGraphics} 已不存在，
- *       换成 {@code extractRenderState(GuiGraphicsExtractor, ...)}（同 {@code CyberwareStationScreen}）。</li>
+ *   <li><b>关闭 + 施放</b>：见 {@link #commit()}。松手路径是 {@link #keyReleased(int, int, int)}。</li>
+ *   <li>绘制入口是 {@link #render(GuiGraphics, int, int, float)}
+ *       —— 26.1 用的是 {@code extractRenderState(GuiGraphics, ...)}，1.21.1 回到
+ *       {@code Screen#render(GuiGraphics, int, int, float)}（{@code GuiGraphics} 本身一直都在）。</li>
  * </ul>
  *
  * <h2>为什么不会「打开就秒关」</h2>
@@ -196,8 +194,8 @@ public class CyberwareRadialScreen extends Screen {
     // ═══════════════════ 绘制 ═══════════════════
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.render(g, mouseX, mouseY, partialTick);
         updateSelection(mouseX, mouseY);
 
         double cx = this.width / 2.0D;
@@ -231,16 +229,16 @@ public class CyberwareRadialScreen extends Screen {
                 g.fill(x - PLATE, y - PLATE, x - PLATE + 1, y + PLATE, COL_EDGE_SEL);
                 g.fill(x + PLATE - 1, y - PLATE, x + PLATE, y + PLATE, COL_EDGE_SEL);
             }
-            g.blit(RenderPipelines.GUI_TEXTURED, entry.icon(),
+            g.blit(entry.icon(),
                     x - ICON_SIZE / 2, y - ICON_SIZE / 2, 0.0F, 0.0F,
                     ICON_SIZE, ICON_SIZE, 32, 32);
-            g.centeredText(this.font, Component.literal(entry.name()),
+            g.drawCenteredString(this.font, Component.literal(entry.name()),
                     x, y + PLATE + 3, isSelected ? COL_TEXT_SEL : COL_TEXT);
             // t36：「脑机超频」项右上角补一行状态（超频中显示剩余秒；冷却中显示 CD 并置灰）
             if (isOverclock(entry)) {
                 String state = overclockStateLabel();
                 if (!state.isEmpty()) {
-                    g.centeredText(this.font, Component.literal(state), x, y + PLATE + 13,
+                    g.drawCenteredString(this.font, Component.literal(state), x, y + PLATE + 13,
                             overclockCoolingDown() ? COL_HINT : COL_TEXT_SEL);
                 }
             }
@@ -252,15 +250,15 @@ public class CyberwareRadialScreen extends Screen {
         g.fill(cxi - 70, cyi - 16, cxi + 70, cyi + 16, COL_CENTER_BG);
         if (selected >= 0) {
             Entry sel = this.entries.get(selected);
-            g.centeredText(this.font, Component.literal(sel.name()),
+            g.drawCenteredString(this.font, Component.literal(sel.name()),
                     cxi, cyi - 11, COL_TEXT_SEL);
             String hint = isOverclock(sel)
                     ? overclockHint()
                     : "松开 " + keyName() + " 施放";
-            g.centeredText(this.font, Component.literal(hint), cxi, cyi + 1, COL_HINT);
+            g.drawCenteredString(this.font, Component.literal(hint), cxi, cyi + 1, COL_HINT);
         } else {
-            g.centeredText(this.font, Component.literal("指到图标上选择"), cxi, cyi - 11, COL_HINT);
-            g.centeredText(this.font, Component.literal("松开 " + keyName() + " 取消"),
+            g.drawCenteredString(this.font, Component.literal("指到图标上选择"), cxi, cyi - 11, COL_HINT);
+            g.drawCenteredString(this.font, Component.literal("松开 " + keyName() + " 取消"),
                     cxi, cyi + 1, COL_HINT);
         }
     }
@@ -303,7 +301,7 @@ public class CyberwareRadialScreen extends Screen {
     }
 
     /** 从中心到图标的实心射线（{@code fill} 没有画线原语，用一串小方块拼）。 */
-    private static void drawSpoke(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1) {
+    private static void drawSpoke(GuiGraphics g, int x0, int y0, int x1, int y1) {
         int steps = Math.max(2, (int) Math.round(Math.hypot(x1 - x0, y1 - y0)));
         for (int s = 0; s <= steps; s++) {
             double t = s / (double) steps;
@@ -354,20 +352,20 @@ public class CyberwareRadialScreen extends Screen {
     // ═══════════════════ 按键与收尾 ═══════════════════
 
     @Override
-    public boolean keyPressed(KeyEvent event) {
-        if (isRadialKey(event.key())) {
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (isRadialKey(keyCode)) {
             // 吃掉本次按下：否则 KeyboardHandler 会再塞一个 KeyMapping click，
             // 轮盘一关就立刻被那个残留 click 重新打开。
             return true;
         }
         // ESC 等仍走原版：Screen.keyPressed → onClose() → 本类 onClose() 只关闭、不施放
-        return super.keyPressed(event);
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
-    public boolean keyReleased(KeyEvent event) {
-        if (!isRadialKey(event.key())) {
-            return super.keyReleased(event);
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (!isRadialKey(keyCode)) {
+            return super.keyReleased(keyCode, scanCode, modifiers);
         }
         commit();
         return true;
@@ -434,9 +432,9 @@ public class CyberwareRadialScreen extends Screen {
         }
         if (isOverclock(chosen)) {
             // t36：轮盘里的「脑机超频」项 —— 只发「请求切换」，能否开由服务端裁决
-            ClientPacketDistributor.sendToServer(OverclockPayload.toggleRequest());
+            PacketDistributor.sendToServer(OverclockPayload.toggleRequest());
         } else {
-            ClientPacketDistributor.sendToServer(ActivatePayload.of(chosen.id()));
+            PacketDistributor.sendToServer(ActivatePayload.of(chosen.id()));
         }
     }
 

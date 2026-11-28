@@ -3,139 +3,145 @@ package com.dsh.cyberware.network;
 import com.dsh.cyberware.core.CyberwareAbilities;
 import com.dsh.cyberware.core.CyberwareInstallation;
 import com.dsh.cyberware.core.HackSystem;
+import com.dsh.cyberware.core.ShieldState;
 import com.dsh.cyberware.core.ShieldSystem;
 import com.dsh.cyberware.core.OverclockSystem;
-import com.dsh.cyberware.core.TimeDilationManager;
-import com.dsh.cyberware.event.BerserkHandler;
-import com.dsh.cyberware.event.CombatEffectsHandler;
-import com.dsh.cyberware.event.RamKillHandler;
-import com.dsh.cyberware.event.TimeDilationHandler;
 import com.dsh.cyberware.menu.CyberwareStationService;
-import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
-import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import com.dsh.cyberware.registry.ModAttachments;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.DirectionalPayloadHandler;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 网络包注册与事件接线（Fabric 26.1.2）。
+ * 网络包注册与（服务端侧）收发处理 —— NeoForge 1.21.1 写法。
  *
- * <p><b>与 NeoForge 版的差异（移植说明）</b>
+ * <p><b>1.21.1 与 26.x 的差别（迁移说明）</b>
  * <ol>
- *   <li>没有 {@code RegisterPayloadHandlersEvent}：payload 类型用
- *       {@link PayloadTypeRegistry#serverboundPlay()} / {@link PayloadTypeRegistry#clientboundPlay()} 注册，
- *       并把原来的 playBidirectional 拆成「两个方向各注册一次」；</li>
- *   <li>没有 {@code IPayloadContext#enqueueWork}：{@link ServerPlayNetworking.Context#server()} 拿 MinecraftServer
- *       自己 execute；{@code context.player()} 直接就是 {@link ServerPlayer}，原先的 instanceof 防御不再需要；</li>
- *   <li><b>协议版本协商机制已砍掉</b>（Fabric 侧没有 per-channel 版本协商）。
- *       {@link #PROTOCOL_VERSION} 仅作诊断常量保留，见报告；</li>
- *   <li>事件面从 NeoForge 总线换成 Fabric API 的注册接口（见 {@link #register()}）。</li>
+ *   <li>{@code PayloadRegistrar} 在 1.21.1 <b>只有三参方法</b>：{@code playToClient/playToServer/playBidirectional}
+ *       都必须给 handler，没有「只登记类型、handler 在客户端另注册」的两参版本。于是<b>全部</b> payload
+ *       都在这一个 {@code RegisterPayloadHandlersEvent} 里登记，客户端 handler 也在这里给出
+ *       （handler 体才引用 {@code client.*}，专用服务器上永不执行，JVM 惰性解析不会加载客户端类）；</li>
+ *   <li>没有 {@code ClientPacketDistributor}：发往服务端一律 {@link PacketDistributor#sendToServer};</li>
+ *   <li>双向包用 {@link DirectionalPayloadHandler}(clientSide, serverSide) 合成一个 handler，
+ *       由 {@link IPayloadContext#flow()} 分流；</li>
+ *   <li>handler 默认在 {@code HandlerThread.MAIN}（{@code PayloadRegistrar} 会自动包
+ *       {@code MainThreadPayloadHandler}），{@link IPayloadContext#enqueueWork} 仍照写，语义不变。</li>
  * </ol>
+ *
+ * <p>事件接线（game bus）在 {@link com.dsh.cyberware.Cyberware} 的构造器里统一完成。
  */
 public final class CyberwareNetwork {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("cyberware");
 
-    /** 协议版本号：仅用于诊断，不再参与协商（Fabric 无 per-channel 版本机制）。 */
+    /** 协议版本号：交给 {@link PayloadRegistrar} 参与 Neo-Neo 连接的版本协商。 */
     public static final String PROTOCOL_VERSION = "4";
 
     private CyberwareNetwork() {
     }
 
-    /** 由主初始化入口调用一次（两端都会执行）。 */
-    public static void register() {
-        // ---- payload 类型注册：C2S ----
-        PayloadTypeRegistry.serverboundPlay().register(CyberwareActionPayload.TYPE, CyberwareActionPayload.STREAM_CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(ActivatePayload.TYPE, ActivatePayload.STREAM_CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(OverclockPayload.TYPE, OverclockPayload.STREAM_CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(HackPayload.TYPE, HackPayload.STREAM_CODEC);
+    /** 由主类构造器挂在 mod bus 上（{@code modEventBus.addListener(CyberwareNetwork::register)}）。 */
+    public static void register(RegisterPayloadHandlersEvent event) {
+        PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
 
-        // ---- payload 类型注册：S2C（原 playBidirectional 的两个包两个方向都注册）----
-        // 义体安装表：附件本身不同步（见 ModAttachments / InstallationPayload 注释），只能自建 S2C
-        PayloadTypeRegistry.clientboundPlay().register(InstallationPayload.TYPE, InstallationPayload.STREAM_CODEC);
-        // 护盾：同一个理由，服务端算完推给本人（HUD 后续任务读这份镜像）
-        PayloadTypeRegistry.clientboundPlay().register(ShieldPayload.TYPE, ShieldPayload.STREAM_CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(RamPayload.TYPE, RamPayload.STREAM_CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(TimeDilationPayload.TYPE, TimeDilationPayload.STREAM_CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(BerserkPayload.TYPE, BerserkPayload.STREAM_CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(OverclockPayload.TYPE, OverclockPayload.STREAM_CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(HackPayload.TYPE, HackPayload.STREAM_CODEC);
+        // ---- C2S ----
+        registrar.playToServer(CyberwareActionPayload.TYPE, CyberwareActionPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        handleAction(payload, player);
+                    }
+                }));
+        registrar.playToServer(ActivatePayload.TYPE, ActivatePayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        handleActivate(payload, player);
+                    }
+                }));
 
-        // ---- 服务端接收器 ----
-        ServerPlayNetworking.registerGlobalReceiver(CyberwareActionPayload.TYPE,
-                (CyberwareActionPayload payload, ServerPlayNetworking.Context ctx) ->
-                        ctx.server().execute(() -> handleAction(payload, ctx.player())));
-        ServerPlayNetworking.registerGlobalReceiver(ActivatePayload.TYPE,
-                (ActivatePayload payload, ServerPlayNetworking.Context ctx) ->
-                        ctx.server().execute(() -> handleActivate(payload, ctx.player())));
-        ServerPlayNetworking.registerGlobalReceiver(OverclockPayload.TYPE,
-                (OverclockPayload payload, ServerPlayNetworking.Context ctx) ->
-                        ctx.server().execute(() -> handleOverclockToggle(payload, ctx.player())));
-        ServerPlayNetworking.registerGlobalReceiver(HackPayload.TYPE,
-                (HackPayload payload, ServerPlayNetworking.Context ctx) ->
-                        ctx.server().execute(() -> handleHackCast(payload, ctx.player())));
+        // ---- 双向：超频切换 / 破解（上行只认请求，下行是服务端权威状态）----
+        registrar.playBidirectional(OverclockPayload.TYPE, OverclockPayload.STREAM_CODEC,
+                new DirectionalPayloadHandler<OverclockPayload>(
+                        (payload, context) -> context.enqueueWork(
+                                () -> com.dsh.cyberware.client.RamClientState.onOverclockPayload(payload)),
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (context.player() instanceof ServerPlayer player) {
+                                handleOverclockToggle(payload, player);
+                            }
+                        })));
+        registrar.playBidirectional(HackPayload.TYPE, HackPayload.STREAM_CODEC,
+                new DirectionalPayloadHandler<HackPayload>(
+                        (payload, context) -> context.enqueueWork(() -> {
+                            // t25 的瘫痪红字 + t29 的锁定/上传进度，各处管各处的显示状态
+                            com.dsh.cyberware.client.RamClientState.onHackPayload(payload);
+                            com.dsh.cyberware.client.HackClientState.onHackPayload(payload);
+                        }),
+                        (payload, context) -> context.enqueueWork(() -> {
+                            if (context.player() instanceof ServerPlayer player) {
+                                handleHackCast(payload, player);
+                            }
+                        })));
 
-        // ---- 事件接线（等价关系见各 Handler 的类注释）----
-        ServerTickEvents.END_LEVEL_TICK.register(CyberwareNetwork::onLevelTickEnd);
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
-                TimeDilationHandler.allowDamage(entity, source) && BerserkHandler.allowDamage(entity, source));
-        ServerLivingEntityEvents.AFTER_DAMAGE.register(BerserkHandler::onAfterDamage);
-        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
-            TimeDilationHandler.onLivingDeath(entity, source);
-            BerserkHandler.onLivingDeath(entity, source);
-            RamKillHandler.onLivingDeath(entity, source);
-            // 护盾：死亡清零（附件不 copyOnDeath，这里再显式清一次，管住「不死图腾」与 HUD 残留）
-            ShieldSystem.onDeath(entity);
-        });
-        ServerEntityEvents.ALLOW_LOAD.register((entity, world, reason, loaded) ->
-                CombatEffectsHandler.allowLoad(entity));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> CombatEffectsHandler.onServerStopped());
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                CombatEffectsHandler.onPlayerLoggedOut(handler.player));
+        // ---- S2C：数据镜像（写回同一个附件，handler 全是 common 代码，不碰 client）----
+        // 义体安装表：附件本身没有 .sync()，只能自建 S2C（见 ModAttachments / InstallationPayload 注释）
+        registrar.playToClient(InstallationPayload.TYPE, InstallationPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    var target = context.player();
+                    if (target != null) {
+                        com.dsh.cyberware.core.Attachments.set(
+                                com.dsh.cyberware.core.Attachments.of(target),
+                                ModAttachments.INSTALLATION.get(),
+                                payload.installation());
+                    }
+                }));
+        // 护盾：同一个理由，服务端算完推给本人（HUD 读这份镜像）
+        registrar.playToClient(ShieldPayload.TYPE, ShieldPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    var target = context.player();
+                    if (target != null) {
+                        ShieldState.set(target, payload.current(), payload.lastHurtGameTime());
+                    }
+                }));
 
-        // ---- 安装表同步：进服 / 重生 ----
-        // 客户端那份「已装义体」是服务端推过去的一份镜像（见 InstallationPayload），
-        // 客户端实体每次重建都会丢，所以进服与重生各补推一次；
-        // 另有 onLevelTickEnd 里的低频兜底（每 40 刻），保证任何漏掉的时机最多 2 秒自愈。
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            syncInstallation(handler.player);
-            ShieldSystem.sync(handler.player);
-        });
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
-            syncInstallation(newPlayer);
-            ShieldSystem.sync(newPlayer);
-        });
-
-        // ---- 护盾：每刻推进（脱战恢复 + 夹上限 + 初始化灌满）----
-        // 放在 END_SERVER_TICK 与 RamSystem 同层：都是「遍历在线玩家逐刻推进」的活。
-        ServerTickEvents.END_SERVER_TICK.register(ShieldSystem::onServerTick);
-
-        // ---- 维度广播钩子：替掉 core 里那段反射默认实现 ----
-        TimeDilationManager.setSyncHook((level, payload) -> {
-            if (!(level instanceof ServerLevel serverLevel)) {
-                return;
-            }
-            for (ServerPlayer player : serverLevel.players()) {
-                ServerPlayNetworking.send(player, payload);
-            }
-        });
+        // FIXME-1.21.1: 登记归属必须唯一。1.21.1 的 PayloadRegistrar 三参强制带 handler，所以这里把
+        // clientbound 的客户端 handler 也一并登记了；client/CyberwareClient 里若仍用
+        // RegisterPayloadHandlersEvent / RegisterClientPayloadHandlersEvent 重复登记同一批 TYPE，
+        // 启动就会报 "payload type already registered"。由 client 子代理删掉重复那几行（见交付报告）。
+        // ---- S2C：客户端显示状态（handler 体引用 client.*，专用服务器上不会被调用）----
+        registrar.playToClient(RamPayload.TYPE, RamPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(
+                        () -> com.dsh.cyberware.client.RamClientState.onRamPayload(payload)));
+        registrar.playToClient(TimeDilationPayload.TYPE, TimeDilationPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(
+                        () -> com.dsh.cyberware.client.ClientTimeDilation.applyOnClient(
+                                payload.durationTicks(), payload.ratio(),
+                                payload.x(), payload.y(), payload.z(),
+                                payload.radius(), payload.owner())));
+        registrar.playToClient(BerserkPayload.TYPE, BerserkPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(
+                        () -> com.dsh.cyberware.client.BerserkClientState.onPayload(
+                                payload.remainingTicks(), payload.totalTicks(),
+                                payload.damageMultiplier(), payload.active())));
     }
 
     /**
-     * 每刻末（每个维度一次）：时缓刷新 + 逐实体位置回拉 + 破解效果到期检查 + 狂暴属性校核
-     * + 安装表低频兜底同步。
+     * 每个维度 tick 末：安装表与护盾的低频兜底同步。
+     *
+     * <p>时缓 / 破解效果 / 狂暴的逐刻推进已各自挂到 {@code EntityTickEvent.Post}（1.21.1 的
+     * NeoForge 事件是逐实体的，不再需要「遍历 level 里所有实体」这一层），这里只剩兜底同步。
+     *
+     * <p>挂在 {@code NeoForge.EVENT_BUS}（{@link LevelTickEvent.Post}），见 {@code Cyberware} 构造器。
      */
-    private static void onLevelTickEnd(ServerLevel level) {
-        TimeDilationHandler.onLevelTickEnd(level);
-        CombatEffectsHandler.onLevelTickEnd(level);
-        BerserkHandler.onLevelTickEnd(level);
+    public static void onLevelTickEnd(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) {
+            return;
+        }
 
         // 兜底：安装表每 2 秒重推一次（payload 只有几十字节，代价可以忽略）。
         // 存在的理由：附件不自带同步，客户端实体在重生 / 跨维度 / 重连等时机都会重建，
@@ -164,7 +170,7 @@ public final class CyberwareNetwork {
             return;
         }
         try {
-            ServerPlayNetworking.send(player, new InstallationPayload(CyberwareInstallation.of(player)));
+            PacketDistributor.sendToPlayer(player, new InstallationPayload(CyberwareInstallation.of(player)));
         } catch (Throwable t) {
             // 发包失败绝不能影响服务端主循环（玩家正在断线时会走到这里）
             LOGGER.warn("[cyberware] 安装表同步失败（{}）", player.getName().getString(), t);

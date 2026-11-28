@@ -64,6 +64,23 @@ public final class ModAttachments {
                             .sync(OverclockState.STREAM_CODEC)
                             .build());
 
+    /**
+     * 护盾当前值（{@code cyberware:shield}）—— 服务端权威，客户端只存镜像。
+     *
+     * <p>1.21.1 迁移补回：{@code core/ShieldState} 与 {@code core/ShieldSystem} 一直引用
+     * {@code ModAttachments.SHIELD}，但 26.1.2 那一版注册表里被漏掉（编译期 "cannot find symbol"）。
+     *
+     * <p>不 {@code copyOnDeath}：复活不该白带一层旧盾（{@code ShieldSystem#onDeath} 再显式清零，
+     * 管住「不死图腾」与死亡瞬间 HUD 残留）。
+     * 同样<b>不用</b> {@code .sync(...)}：附件同步会把整条状态推给客户端，
+     * 而护盾走的是 {@code ShieldPayload} 节流同步（见 {@link com.dsh.cyberware.core.ShieldState}）。
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<com.dsh.cyberware.core.ShieldState>> SHIELD =
+            ATTACHMENTS.register("shield",
+                    () -> AttachmentType.builder(() -> com.dsh.cyberware.core.ShieldState.EMPTY)
+                            .serialize(com.dsh.cyberware.core.ShieldState.CODEC)
+                            .build());
+
     static {
         // RAM 恢复 / 超频倒计时的服务端每刻推进（core/RamSystem）。
         //

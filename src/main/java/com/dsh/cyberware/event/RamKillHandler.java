@@ -4,7 +4,6 @@ import com.dsh.cyberware.core.OverclockState;
 import com.dsh.cyberware.core.OverclockSystem;
 import com.dsh.cyberware.core.RamSystem;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.NeutralMob;
@@ -12,12 +11,13 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 
 /**
- * 击杀回 RAM（Fabric 版）。
+ * 击杀回 RAM（1.21.1 / NeoForge 21.1）。
  *
- * <p>判定逻辑与 NeoForge 版逐字一致，只是入口从 {@code LivingDeathEvent}
- * 换成 {@code ServerLivingEntityEvents.AFTER_DEATH}（实体 + 伤害源）。
+ * <p>入口是 NeoForge 原生的 {@link LivingDeathEvent}（Fabric 侧等价物是
+ * {@code ServerLivingEntityEvents.AFTER_DEATH}），判定逻辑不变。
  */
 public final class RamKillHandler {
 
@@ -29,7 +29,11 @@ public final class RamKillHandler {
     private RamKillHandler() {
     }
 
-    public static void onLivingDeath(LivingEntity victim, DamageSource source) {
+    public static void onLivingDeath(LivingDeathEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (victim.level().isClientSide()) {
+            return;
+        }
         if (victim instanceof Player) {
             return;   // 杀玩家不给（PVP 不刷 RAM）
         }
@@ -42,7 +46,7 @@ public final class RamKillHandler {
         if (!(victim instanceof Enemy) && !(victim instanceof NeutralMob)) {
             return;   // 既不是敌意也不是中立 → 不给（村民落在这里）
         }
-        if (!(source.getEntity() instanceof ServerPlayer killer)) {
+        if (!(event.getSource().getEntity() instanceof ServerPlayer killer)) {
             return;   // 只认玩家击杀
         }
         if (killer == victim) {
