@@ -128,7 +128,7 @@ public final class CyberwareClient {
                 // 只为清计数
             }
             boolean down = window != null && window.handle() != 0L
-                    && InputConstants.isKeyDown(window, key);
+                    && InputConstants.isKeyDown(window.getWindow(), key);
             long now = System.currentTimeMillis();
             if (down && !scanHeld) {
                 scanHeld = true;

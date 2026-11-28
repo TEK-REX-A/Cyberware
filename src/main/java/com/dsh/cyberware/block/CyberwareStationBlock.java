@@ -4,6 +4,7 @@ import com.dsh.cyberware.Cyberware;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Player;
@@ -81,7 +82,7 @@ public class CyberwareStationBlock extends BaseEntityBlock {
      * 这里只记一行、然后原样委托 —— 用来区分「右键根本没到方块」与「到了方块但没进 openMenu」。
      */
     @Override
-    protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
+    protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                          Player player, InteractionHand hand, BlockHitResult hitResult) {
         Cyberware.LOGGER.warn("[cyberware][probe] useItemOn 被调用 hand={} stack={} clientSide={}",
                 hand, stack, level.isClientSide());

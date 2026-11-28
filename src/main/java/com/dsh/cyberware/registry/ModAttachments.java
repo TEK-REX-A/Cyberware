@@ -31,7 +31,7 @@ public final class ModAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<CyberwareInstallation>> INSTALLATION =
             ATTACHMENTS.register("installation",
                     () -> AttachmentType.builder(() -> CyberwareInstallation.EMPTY)
-                            .serialize(CyberwareInstallation.CODEC)
+                            .serialize(CyberwareInstallation.CODEC.codec())
                             .copyOnDeath()
                             .sync(CyberwareInstallation.STREAM_CODEC)
                             .build());
@@ -46,7 +46,7 @@ public final class ModAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<RamState>> RAM =
             ATTACHMENTS.register("ram",
                     () -> AttachmentType.builder(() -> RamState.EMPTY)
-                            .serialize(RamState.CODEC)
+                            .serialize(RamState.CODEC.codec())
                             .copyOnDeath()
                             .sync(RamState.STREAM_CODEC)
                             .build());
@@ -60,7 +60,7 @@ public final class ModAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<OverclockState>> OVERCLOCK =
             ATTACHMENTS.register("overclock",
                     () -> AttachmentType.builder(() -> OverclockState.IDLE)
-                            .serialize(OverclockState.CODEC)
+                            .serialize(OverclockState.CODEC.codec())
                             .sync(OverclockState.STREAM_CODEC)
                             .build());
 

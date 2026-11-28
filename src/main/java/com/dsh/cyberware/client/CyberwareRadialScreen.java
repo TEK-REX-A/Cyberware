@@ -379,7 +379,7 @@ public class CyberwareRadialScreen extends Screen {
         try {
             var window = this.minecraft.getWindow();
             down = window != null && window.handle() != 0L
-                    && InputConstants.isKeyDown(window, CyberwareKeys.RADIAL.getKey().getValue());
+                    && InputConstants.isKeyDown(window.getWindow(), CyberwareKeys.RADIAL.getKey().getValue());
         } catch (Throwable t) {
             down = true; // 查询失败就当作还按着，交给 keyReleased 处理
         }
