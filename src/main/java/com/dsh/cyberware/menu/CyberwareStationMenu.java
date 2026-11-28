@@ -85,7 +85,18 @@ public class CyberwareStationMenu extends AbstractContainerMenu {
         this.access = access;
 
         // 只有玩家背包（主背包 0..26 / 快捷栏 27..35），没有任何自有容器槽 —— 见类注释
-        this.addStandardInventorySlots(playerInventory, INVENTORY_X, INVENTORY_Y);
+        // 1.21.1 的 AbstractContainerMenu 只有 addSlot，没有 Fabric 的 addStandardInventorySlots：
+        // 主背包 0..26（9 列 × 3 行）+ 快捷栏 27..35，槽位全部藏在面板外（INVENTORY_X/Y 是负偏移）
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                this.addSlot(new net.minecraft.world.inventory.Slot(
+                        playerInventory, col + row * 9 + 9, INVENTORY_X + col * 18, INVENTORY_Y + row * 18));
+            }
+        }
+        for (int col = 0; col < 9; col++) {
+            this.addSlot(new net.minecraft.world.inventory.Slot(
+                    playerInventory, col, INVENTORY_X + col * 18, INVENTORY_Y + 58));
+        }
     }
 
     /**

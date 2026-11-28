@@ -378,7 +378,9 @@ public class CyberwareRadialScreen extends Screen {
         boolean down;
         try {
             var window = this.minecraft.getWindow();
-            down = window != null && window.handle() != 0L
+            // 1.21.1 的 Window 只有 getWindow()（返回 GLFW 句柄 long，javap 核对；26.x 的 handle() 不存在），
+            // 句柄非 0 才说明窗口还在，否则查按键会踩空。
+            down = window != null && window.getWindow() != 0L
                     && InputConstants.isKeyDown(window.getWindow(), CyberwareKeys.RADIAL.getKey().getValue());
         } catch (Throwable t) {
             down = true; // 查询失败就当作还按着，交给 keyReleased 处理
@@ -403,10 +405,17 @@ public class CyberwareRadialScreen extends Screen {
         return false;
     }
 
+    /**
+     * 背景：走原版「游戏内界面」那条路径 —— 一层透明渐变压暗世界，而不是全景图/模糊。
+     *
+     * <p>26.x 是用 {@code @Override isInGameUi() returning true} 表达这件事；1.21.1 的
+     * {@code Screen} 没有这个方法（javap 核对），等价做法是直接覆写
+     * {@code renderBackground(GuiGraphics,int,int,float)} 并调
+     * {@code renderTransparentBackground(GuiGraphics)}（两者 1.21.1 都在）。
+     */
     @Override
-    public boolean isInGameUi() {
-        // 走原版「游戏内界面」那条背景：一层透明渐变压暗世界，而不是全景图/模糊
-        return true;
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        this.renderTransparentBackground(g);
     }
 
     /**

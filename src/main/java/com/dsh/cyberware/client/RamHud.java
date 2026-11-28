@@ -339,18 +339,13 @@ public final class RamHud {
             if (entity.distanceToSqr(self) > HOLO_RANGE * HOLO_RANGE) {
                 continue;                                 // 帧率自保：只看近处
             }
-            Vec3 p;
-            try {
-                p = minecraft.gameRenderer.projectPointToScreen(new Vec3(
-                        entity.getX(), entity.getY() + entity.getBbHeight() + 0.55D, entity.getZ()));
-            } catch (Throwable t) {
-                return;                                   // 投影 API 不可用就整块不画
+            // 1.21.1 没有 projectPointToScreen，统一走 ScreenProjection（自带保命壳）
+            if (!ScreenProjection.project(entity.getX(), entity.getY() + entity.getBbHeight() + 0.55D,
+                    entity.getZ())) {
+                continue;                                 // 背后 / 超出近远平面 / 投影不可用
             }
-            if (p == null || p.z < -1.0D || p.z > 1.0D) {
-                continue;                                 // 背后 / 超出近远平面
-            }
-            int sx = (int) Math.round((p.x + 1.0D) * 0.5D * w);
-            int sy = (int) Math.round((1.0D - p.y) * 0.5D * h);
+            int sx = (int) Math.round(ScreenProjection.x());
+            int sy = (int) Math.round(ScreenProjection.y());
             if (sx < -40 || sx > w + 40 || sy < -20 || sy > h + 20) {
                 continue;
             }

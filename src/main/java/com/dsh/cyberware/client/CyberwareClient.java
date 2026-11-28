@@ -127,7 +127,7 @@ public final class CyberwareClient {
             while (CyberwareKeys.SCAN.consumeClick()) {
                 // 只为清计数
             }
-            boolean down = window != null && window.handle() != 0L
+            boolean down = window != null && window.getWindow() != 0L
                     && InputConstants.isKeyDown(window.getWindow(), key);
             long now = System.currentTimeMillis();
             if (down && !scanHeld) {

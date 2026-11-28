@@ -221,9 +221,14 @@ public class HackRadialScreen extends Screen {
         return false;
     }
 
+    /**
+     * 1.21.1 的 {@code Screen} 没有 {@code isInGameUi()}；等价语义是「背景半透明渐变压暗世界、
+     * 不是全景图模糊」，1.21.1 用覆写 {@code renderBackground} 调 {@code renderTransparentBackground} 表达。
+     */
     @Override
-    public boolean isInGameUi() {
-        return true;
+    public void renderBackground(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY,
+                                 float partialTick) {
+        this.renderTransparentBackground(graphics);
     }
 
     /**

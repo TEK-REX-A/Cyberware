@@ -50,9 +50,28 @@ public final class ScreenProjection {
         if (minecraft == null || minecraft.gameRenderer == null) {
             return false;
         }
-        Vec3 ndc = minecraft.gameRenderer.projectPointToScreen(new Vec3(worldX, worldY, worldZ));
-        if (ndc == null || ndc.z < -1.0D || ndc.z > 1.0D) {
-            return false;                       // 背后 / 超出近远平面
+        // 1.21.1 没有 GameRenderer#projectPointToScreen，自己算：
+        // 世界点 → 相机相对 → 乘相机旋转的逆（相机朝 -Z）→ 投影矩阵 → 透视除法得 NDC
+        net.minecraft.client.Camera camera = minecraft.gameRenderer.getMainCamera();
+        if (camera == null || !camera.isInitialized()) {
+            return false;
+        }
+        org.joml.Vector3f view = new Vec3(worldX, worldY, worldZ)
+                .subtract(camera.getPosition()).toVector3f();
+        view.rotate(camera.rotation().conjugate());
+        if (view.z() > -0.05F) {
+            return false;                       // 在相机平面之后
+        }
+        org.joml.Matrix4f projection =
+                minecraft.gameRenderer.getProjectionMatrix(minecraft.options.fov().get());
+        org.joml.Vector4f clip = new org.joml.Vector4f(view.x(), view.y(), view.z(), 1.0F);
+        projection.transform(clip);
+        if (clip.w() == 0.0F) {
+            return false;
+        }
+        Vec3 ndc = new Vec3(clip.x() / clip.w(), clip.y() / clip.w(), clip.z() / clip.w());
+        if (ndc.z < -1.0D || ndc.z > 1.0D) {
+            return false;                       // 超出近远平面
         }
         var window = minecraft.getWindow();
         if (window == null) {
