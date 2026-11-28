@@ -4,11 +4,6 @@
 
 ## [Unreleased] —— 1.21.1 / NeoForge 迁移中
 
-### Added
-
-- (计划) TacZ 枪械兼容：义体提供的伤害类加成（`all_damage` / `crit_chance` / `crit_damage` / `headshot_damage`）改由 TacZ 的 `EntityHurtByGunEvent.Pre` 结算，装了义体拿枪打人也吃得到加成（方案已定，未落地，待确认）
-- (计划) `armor` / `max_health` 改挂原版 Attribute 修饰符，不再需要碰 TacZ：装义体后的护甲和血量在任何伤害结算里都算数
-
 ### Changed
 
 - 目标平台从「26.1.2 + Fabric」换成「1.21.1 + NeoForge 21.1.267」，Java 目标从 25 降到 21。
@@ -19,12 +14,9 @@
 
 ### Removed
 
-- (计划) 删掉 136 个 `assets/cyberware/items/*.json`：那是 1.21.4+ 的 item-definition 格式，1.21.1 根本不读；物品外观本来就靠 `models/item/` 的 137 个文件（已是 1.21.1 格式）。
-- (计划) 删掉 Fabric 的两个入口壳子 `CyberwareFabric` / `CyberwareClientFabric`，初始化挪进 `@Mod` 类。
+- Fabric 的两个入口壳子 `CyberwareFabric` / `CyberwareClientFabric` 删了，初始化挪进 `@Mod` 类。
 
 ## [0.5.4-Beta]
-
-> 日期文档未记载。依据：`cyberware-migrate.md` 记录源码快照 `5988714` 的版本号是 0.5.4-Beta；记录了该快照的提交说明「UI 圆角：SDF 着色器管线 + Iris 残影兼容 + 护甲透明度校准」
 
 ### Changed
 
@@ -106,3 +98,9 @@ Tips:过热不要在水里用！要不然和没用一样
 ### Fixed
 
 - 换世界后时缓 / 狂暴状态残留（整整114514s的狂暴，甚是吓人）：状态改成按世界实例 + `WeakReference` 记账，客户端另加换世界清理
+
+## [计划中] —— 想做但还没动的
+
+- TacZ 枪械兼容：义体提供的伤害类加成（`all_damage` / `crit_chance` / `crit_damage` / `headshot_damage`）改由 TacZ 的 `EntityHurtByGunEvent.Pre` 结算，装了义体拿枪打人也吃得到加成（方案已定，未落地，待确认）
+- `armor` / `max_health` 改挂原版 Attribute 修饰符，不再需要碰 TacZ：装义体后的护甲和血量在任何伤害结算里都算数
+- 删掉 136 个 `assets/cyberware/items/*.json`：那是 1.21.4+ 的 item-definition 格式，1.21.1 根本不读；物品外观本来就靠 `models/item/` 的 137 个文件（已是 1.21.1 格式）。
