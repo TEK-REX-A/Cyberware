@@ -78,13 +78,23 @@ public final class AfterimageRenderer {
      */
     private static final float HUE_NEAR = 0.55F;
     private static final float HUE_FAR = 0.38F;
-    /** 最多画几个残影 */
-    private static final int MAX_GHOSTS = 8;
+    /**
+     * 最多画几个残影。
+     *
+     * <p><b>8 → 4（真机性能）</b>：每个残影都是一次完整的「玩家模型 + 护甲 + 披风」网格重建，
+     * 手机上一帧内重建 8 次就是 8 倍的顶点/绘制开销，主人反馈「一开斯安威斯坦就掉帧」。
+     * 4 段在视觉上仍然是连续拖影（青绿色半透明下看不出 4 段和 8 段的差别），开销直接减半。
+     */
+    private static final int MAX_GHOSTS = 4;
     /**
      * 残影之间隔几份快照 —— 配合 {@link AfterimageHistory#INTERVAL} 决定时间跨度。
-     * step=1、INTERVAL=2 → 8 个残影分别是 2/4/…/16 tick 前（0.1~0.8 秒），挨得比 step=2 密一倍。
+     *
+     * <p>8→4 时同步把 step 从 1 提到 2：4 个残影分别是 4/8/12/16 tick 前，
+     * **时间跨度仍然是 0.2~0.8 秒**，观感不变，只是中间稀疏一点。
      */
-    private static final int GHOST_STEP = 1;
+    private static final int GHOST_STEP = 2;
+    /** 性能计数窗口：每这么多帧输出一次「平均每帧画几个残影 / 几次图层回调」 */
+    private static final int PERF_WINDOW = 100;
     /** 原版渲染器在模型前的下移量（照抄 LivingEntityRenderer.render） */
     private static final float MODEL_Y_OFFSET = -1.501F;
 
@@ -106,6 +116,14 @@ public final class AfterimageRenderer {
 
     /** 渲染残影期间的透明度（0 = 不在渲染残影），护甲 mixin 靠它判断 */
     private static float ghostAlpha;
+
+    // ---- 性能计数（每 PERF_WINDOW 帧打一行，改前/改后可以直接对着数字看） ----
+    /** 进入本类渲染入口的次数（≈ 本地玩家被渲染的帧数） */
+    private static int perfFrames;
+    /** 这些帧里一共画了几个残影（每个 = 1 次模型网格重建） */
+    private static int perfGhosts;
+    /** 这些帧里一共调了几次图层 render（护甲 + 披风；每残影最多 2 次） */
+    private static int perfLayerCalls;
 
     private AfterimageRenderer() {
     }
@@ -135,6 +153,7 @@ public final class AfterimageRenderer {
     }
 
     private static void renderAfterimages(RenderLivingEvent.Pre<?, ?> event) {
+        perfFrames++;
         // 只跟斯安威斯坦 —— 狂暴是力量型，不拖影
         float intensity = ClientTimeDilation.ratioNow();
         if (intensity <= 0.05F) {
@@ -187,6 +206,24 @@ public final class AfterimageRenderer {
         RenderType renderType = RenderType.entityTranslucentCull(texture);
         EntityModel<LivingEntity> model = renderer.getModel();
 
+        // 图层列表每帧只取一次：旧代码在 ghost 循环里对每个残影都反射 Field.get 一次（纯浪费）。
+        // 顺手把白名单过滤也做一次，循环里就只剩真正的 render 调用。
+        List<RenderLayer<LivingEntity, EntityModel<LivingEntity>>> allLayers = EntityRenderHooks.layersOf(renderer);
+        List<RenderLayer<LivingEntity, EntityModel<LivingEntity>>> ghostLayers = null;
+        if (allLayers != null) {
+            ghostLayers = new java.util.ArrayList<>(2);
+            for (RenderLayer<LivingEntity, EntityModel<LivingEntity>> layer : allLayers) {
+                if (isGhostLayer(layer)) {
+                    ghostLayers.add(layer);
+                }
+            }
+        }
+        if (ghostLayers != null && LAYER_LOGGED.compareAndSet(false, true)) {
+            System.out.println("[cyberware] 残影图层: count=" + allLayers.size()
+                    + " | 残影保留=" + ghostLayers.stream()
+                            .map(l -> l.getClass().getSimpleName()).toList());
+        }
+
         try {
             for (int g = 0; g < wanted; g++) {
                 AfterimageHistory.Ghost ghost = AfterimageHistory.get(2 + g * step);
@@ -231,23 +268,15 @@ public final class AfterimageRenderer {
                         ghost.ageTicks(), ghost.headYaw(), ghost.headPitch());
                 VertexConsumer vc = buffer.getBuffer(renderType);
                 model.renderToBuffer(poseStack, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
+                perfGhosts++;
 
-                List<RenderLayer<LivingEntity, EntityModel<LivingEntity>>> layers = EntityRenderHooks.layersOf(renderer);
-                if (g == 0 && LAYER_LOGGED.compareAndSet(false, true)) {
-                    System.out.println("[cyberware] 残影图层: count=" + (layers == null ? -1 : layers.size())
-                            + " | 残影保留=" + (layers == null ? "?" : layers.stream()
-                                    .filter(AfterimageRenderer::isGhostLayer)
-                                    .map(l -> l.getClass().getSimpleName()).toList()));
-                }
-                if (layers != null) {
-                    for (RenderLayer<LivingEntity, EntityModel<LivingEntity>> layer : layers) {
-                        if (!isGhostLayer(layer)) {
-                            // 非白名单图层不进残影 —— 白名单与逐条理由见 GHOST-PERF.md §2
-                            continue;
-                        }
+                // 只跑白名单图层（护甲 / 披风）—— 逐条理由见 GHOST-PERF.md §2
+                if (ghostLayers != null) {
+                    for (RenderLayer<LivingEntity, EntityModel<LivingEntity>> layer : ghostLayers) {
                         layer.render(poseStack, buffer, packedLight, entity,
                                 ghost.limbSwing(), ghost.limbAmount(), ghost.ageTicks(),
                                 ghost.ageTicks(), ghost.headYaw(), ghost.headPitch());
+                        perfLayerCalls++;
                     }
                 }
 
@@ -255,7 +284,33 @@ public final class AfterimageRenderer {
             }
         } finally {
             ghostAlpha = 0.0F;
+            flushPerf();
         }
+    }
+
+    /**
+     * 每 {@link #PERF_WINDOW} 帧输出一次性能计数。
+     *
+     * <p>算法（就是「每帧 ghost 绘制次数」这个指标）：
+     * <pre>
+     *   平均每帧残影数   = perfGhosts / perfFrames          （每帧画的 ghost 数之和 / 帧数）
+     *   平均每帧图层回调 = perfLayerCalls / perfFrames      （每个 ghost 最多 2 次：护甲 + 披风）
+     *   单帧峰值         = MAX_GHOSTS（4，改前是 8）
+     * </pre>
+     * 只有本类渲染入口真的被调到（= 本地玩家在画面里）才计数，所以数字反映真实开销。
+     */
+    private static void flushPerf() {
+        if (perfFrames < PERF_WINDOW) {
+            return;
+        }
+        float frames = perfFrames;
+        System.out.println("[cyberware][perf] 残影: 帧数=" + perfFrames
+                + " 平均每帧残影=" + String.format(java.util.Locale.ROOT, "%.2f", perfGhosts / frames)
+                + " 平均每帧图层回调=" + String.format(java.util.Locale.ROOT, "%.2f", perfLayerCalls / frames)
+                + " 上限=" + MAX_GHOSTS + " step=" + GHOST_STEP);
+        perfFrames = 0;
+        perfGhosts = 0;
+        perfLayerCalls = 0;
     }
 
     /**

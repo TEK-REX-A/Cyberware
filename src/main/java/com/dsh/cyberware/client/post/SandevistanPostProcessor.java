@@ -100,6 +100,29 @@ public final class SandevistanPostProcessor {
 
     private static boolean diagnosed;
     private static boolean chainMissingLogged;
+
+    /**
+     * 调试开关：{@code -Dcyberware.postdebug=true} 时把强度顶到 1.0、BlurStart 顶到 0.0，
+     * 让整屏都被效果覆盖 —— 专门给主人肉眼验证「这条链到底有没有出画面」用。
+     *
+     * <p>为什么要它：后处理的失败模式有三种（链加载失败 / shader 编译失败 / 参数太弱），
+     * 前两种日志能看出来，第三种只能肉眼看。打开这个开关后如果屏幕出现明显的径向模糊+色散，
+     * 就证明链和 shader 都是好的，剩下的只是参数问题。正式游玩不要开。
+     */
+    private static final boolean DEBUG_FORCE = Boolean.getBoolean("cyberware.postdebug");
+
+    /**
+     * 链加载失败后的**重试节流**（毫秒）。
+     *
+     * <p>旧代码里 {@code chain} 恒为 null 时会**每帧**重新 new PostChain（= 读 3 个资源 +
+     * 解析 2 份 json + 抛一次异常），而这条链一旦坏掉就是永久坏掉 —— 于是每帧白烧一次 CPU。
+     * 真机上「一开斯安威斯坦就掉帧」有它一份。失败后至少隔这么久才再试一次。
+     */
+    private static final long CHAIN_RETRY_MS = 1000L;
+    /** 上次失败的时刻（0 = 还没失败过 / 已恢复正常）。 */
+    private static long chainFailAt;
+    /** 累计失败次数（写进日志，主人下次的日志里能看出是不是每帧都在重试）。 */
+    private static long chainFailCount;
     /** 一次性诊断：链加载成功（真机日志里能直接看到断点是否已通）。 */
     private static boolean chainLoadedLogged;
     /** 一次性诊断：因为强度不足而早退（配 {@link #diagnosed} 一起看，能区分「没跑」和「跑了没强度」）。 */
@@ -216,6 +239,9 @@ public final class SandevistanPostProcessor {
             return;
         }
         try {
+            if (DEBUG_FORCE) {
+                intensity = 1.0F;      // -Dcyberware.postdebug=true：不激活也全强度出画面
+            }
             if (intensity <= 0.001F) {
                 if (!idleSkipLogged) {
                     idleSkipLogged = true;
@@ -248,22 +274,30 @@ public final class SandevistanPostProcessor {
             return null;                                  // 最小化：这一帧不画
         }
         if (chain == null) {
+            long nowMs = System.currentTimeMillis();
+            if (chainFailAt != 0L && nowMs - chainFailAt < CHAIN_RETRY_MS) {
+                return null;          // 刚失败过：这一帧不重试（见 CHAIN_RETRY_MS 注释）
+            }
             try {
                 chain = new PostChain(minecraft.getTextureManager(), minecraft.getResourceManager(),
                         minecraft.getMainRenderTarget(), CHAIN_ID);
                 chain.resize(width, height);
                 chainWidth = width;
                 chainHeight = height;
+                chainFailAt = 0L;
                 if (!chainLoadedLogged) {
                     chainLoadedLogged = true;
                     Cyberware.LOGGER.info("[cyberware][diag] 后处理链已加载: cyberware:shaders/post/sandevistan.json");
                 }
             } catch (Throwable t) {
+                chainFailAt = nowMs;
+                chainFailCount++;
                 if (!chainMissingLogged) {
                     chainMissingLogged = true;
                     Cyberware.LOGGER.warn("[cyberware] PostChain 加载失败，后处理不会生效"
                             + "（check assets/cyberware/shaders/post/sandevistan.json 与 "
-                            + "assets/cyberware/shaders/program/post/*.json）", t);
+                            + "assets/cyberware/shaders/program/post/*.json；"
+                            + "之后每 " + CHAIN_RETRY_MS + "ms 最多重试一次）", t);
                 }
                 return null;
             }
@@ -291,7 +325,8 @@ public final class SandevistanPostProcessor {
         float pulse = (gameTime % 40L) / 40.0F;
         chain.setUniform("Intensity", value);
         chain.setUniform("Strength", STRENGTH);
-        chain.setUniform("BlurStart", BLUR_START);
+        // 调试模式下 BlurStart = 0 → 整屏都在效果区里（含屏幕中心），肉眼最好认
+        chain.setUniform("BlurStart", DEBUG_FORCE ? 0.0F : BLUR_START);
         chain.setUniform("BlurFull", BLUR_FULL);
         chain.setUniform("WarpAmount", WARP_AMOUNT);
         chain.setUniform("Chromatic", CHROMATIC);

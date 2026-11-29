@@ -220,6 +220,17 @@ public final class TimeDilationManager {
         return added;
     }
 
+    /**
+     * 当前玩家已累计的击杀延长 tick 数（诊断日志用；没有激活记录返回 0）。
+     *
+     * <p>注意 {@code Activation#extended} 目前**不会在下次激活时清零**（跨多次激活累计），
+     * 到 {@code killExtendLimit} 之后击杀就不再续杯 —— 属于既有行为，这里只暴露出来以便看日志。
+     */
+    public static int extendedTicks(Player player) {
+        Activation a = player == null ? null : ACTIVE.get(player.getUUID());
+        return a == null ? 0 : a.extended;
+    }
+
     /** 单个激活源当前的比例（含收尾衰减）。 */
     private static double fadedRatio(Activation a, long now) {
         long remaining = a.expireAt - now;

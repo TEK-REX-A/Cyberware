@@ -10,19 +10,19 @@
         }
     ],
     "uniforms": [
-        { "name": "ProjMat", "type": "matrix4x4", "count": 1, "values": [ 0.0 ] },
-        { "name": "InSize", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
-        { "name": "OutSize", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
-        { "name": "Intensity", "type": "float", "count": 1, "values": [ 0.0 ] },
-        { "name": "Strength", "type": "float", "count": 1, "values": [ 0.085 ] },
-        { "name": "BlurStart", "type": "float", "count": 1, "values": [ 0.06 ] },
-        { "name": "BlurFull", "type": "float", "count": 1, "values": [ 1.0 ] },
-        { "name": "WarpAmount", "type": "float", "count": 1, "values": [ 0.28 ] },
-        { "name": "Chromatic", "type": "float", "count": 1, "values": [ 0.01 ] },
-        { "name": "Samples", "type": "float", "count": 1, "values": [ 10.0 ] },
-        { "name": "Pulse", "type": "float", "count": 1, "values": [ 0.0 ] },
-        { "name": "TintR", "type": "float", "count": 1, "values": [ 0.62 ] },
-        { "name": "TintG", "type": "float", "count": 1, "values": [ 1.02 ] },
-        { "name": "TintB", "type": "float", "count": 1, "values": [ 1.32 ] }
+        { "name": "ProjMat",     "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "InSize",      "type": "float",     "count": 2,  "values": [ 1.0, 1.0 ] },
+        { "name": "OutSize",     "type": "float",     "count": 2,  "values": [ 1.0, 1.0 ] },
+        { "name": "Intensity",   "type": "float",     "count": 1,  "values": [ 0.0 ] },
+        { "name": "Strength",    "type": "float",     "count": 1,  "values": [ 0.085 ] },
+        { "name": "BlurStart",   "type": "float",     "count": 1,  "values": [ 0.06 ] },
+        { "name": "BlurFull",    "type": "float",     "count": 1,  "values": [ 1.0 ] },
+        { "name": "WarpAmount",  "type": "float",     "count": 1,  "values": [ 0.28 ] },
+        { "name": "Chromatic",   "type": "float",     "count": 1,  "values": [ 0.01 ] },
+        { "name": "Samples",     "type": "float",     "count": 1,  "values": [ 10.0 ] },
+        { "name": "Pulse",       "type": "float",     "count": 1,  "values": [ 0.0 ] },
+        { "name": "TintR",       "type": "float",     "count": 1,  "values": [ 0.62 ] },
+        { "name": "TintG",       "type": "float",     "count": 1,  "values": [ 1.02 ] },
+        { "name": "TintB",       "type": "float",     "count": 1,  "values": [ 1.32 ] }
     ]
 }
